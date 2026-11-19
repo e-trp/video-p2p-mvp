@@ -32,10 +32,15 @@ pub struct SignalingConnection {
     stream: SignalingStream,
     read_buffer: Vec<u8>,
     read_closed: bool,
+    write_buffer: Vec<u8>,
+    write_offset: usize,
+    write_error: Option<String>,
 }
 
 impl SignalingConnection {
     const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+    // Bound unsent encoded SDP/ICE independently of the socket's send buffer.
+    const MAX_PENDING_WRITE_BYTES: usize = 1024 * 1024;
 
     /// Connect to TCP signaling and send the room/role join request.
     ///
@@ -79,6 +84,9 @@ impl SignalingConnection {
             stream: SignalingStream::Tcp(stream),
             read_buffer: Vec::new(),
             read_closed: false,
+            write_buffer: Vec::new(),
+            write_offset: 0,
+            write_error: None,
         })
     }
 
@@ -106,11 +114,15 @@ impl SignalingConnection {
             stream: SignalingStream::Unix(stream),
             read_buffer: Vec::new(),
             read_closed: false,
+            write_buffer: Vec::new(),
+            write_offset: 0,
+            write_error: None,
         })
     }
 
     /// Read available signaling events without waiting for additional data.
     ///
+    /// Also resumes queued writes; temporary socket backpressure remains pending.
     /// Idle reads and incomplete lines remain pending while the server is connected.
     /// Complete final events are returned once; closure is reported on the following poll.
     ///
@@ -122,6 +134,7 @@ impl SignalingConnection {
         if self.read_closed {
             return Err(self.closed_error());
         }
+        self.flush_pending_writes()?;
         let mut chunk = [0_u8; 4096];
         loop {
             match self.stream.read(&mut chunk) {
@@ -179,19 +192,60 @@ impl SignalingConnection {
         Ok(events)
     }
 
-    /// Send a signaling envelope on the current connection.
+    /// Queue a signaling envelope and write as much as the socket currently accepts.
+    ///
+    /// Success means accepted locally, not acknowledged by the server. Call [`Self::poll`]
+    /// to drain remaining bytes after temporary backpressure. Envelopes retain their order.
+    /// At most one MiB of encoded bytes may be pending, including the new envelope.
     ///
     /// # Errors
-    /// Returns an error after observed EOF or if the socket write/flush fails.
+    /// Returns an error after observed EOF, on queue overflow, or on a terminal write
+    /// failure. Overflow and terminal write errors reject all later sends and polls;
+    /// reconnect instead of appending to a possibly incomplete envelope.
     pub fn send(&mut self, message: &SignalingMessage) -> Result<(), SignalingError> {
         if self.read_closed {
             return Err(self.closed_error());
         }
+        self.flush_pending_writes()?;
         let encoded = encode_signaling_message(message);
-        self.stream
-            .write_all(encoded.as_bytes())
-            .and_then(|_| self.stream.flush())
-            .map_err(|error| SignalingError(format!("failed to send signaling message: {error}")))
+        let remaining = self.write_buffer.len() - self.write_offset;
+        if encoded.len() > Self::MAX_PENDING_WRITE_BYTES - remaining {
+            return Err(self.fail_write("pending signaling output exceeds 1048576 bytes".into()));
+        }
+        self.write_buffer.drain(..self.write_offset);
+        self.write_offset = 0;
+        self.write_buffer.extend_from_slice(encoded.as_bytes());
+        self.flush_pending_writes()
+    }
+
+    fn flush_pending_writes(&mut self) -> Result<(), SignalingError> {
+        if let Some(error) = &self.write_error {
+            return Err(SignalingError(error.clone()));
+        }
+        while self.write_offset < self.write_buffer.len() {
+            match self.stream.write(&self.write_buffer[self.write_offset..]) {
+                Ok(0) => return Err(self.fail_write("signaling socket wrote zero bytes".into())),
+                Ok(size) => self.write_offset += size,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) => {
+                    return Err(
+                        self.fail_write(format!("failed to send signaling message: {error}"))
+                    );
+                }
+            }
+        }
+        // Socket writes are unbuffered; there is no additional flush operation.
+        self.write_buffer.clear();
+        self.write_offset = 0;
+        Ok(())
+    }
+
+    fn fail_write(&mut self, message: String) -> SignalingError {
+        self.write_buffer.clear();
+        self.write_offset = 0;
+        self.write_error = Some(message.clone());
+        SignalingError(message)
     }
 
     fn closed_error(&self) -> SignalingError {
@@ -241,12 +295,153 @@ impl Write for SignalingStream {
 #[cfg(test)]
 mod tests {
     use super::{SignalingConnection, SignalingEvent};
-    use crate::{IceCandidate, Role, SignalingMessage};
-    use std::io::{BufRead, BufReader, Write};
+    use crate::{
+        IceCandidate, Role, SdpType, SessionDescription, SignalingMessage, encode_signaling_message,
+    };
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{Shutdown, TcpListener};
     use std::os::unix::net::UnixStream;
     use std::thread;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn backpressured_signals_resume_without_truncation_or_reordering() {
+        let (mut connection, mut server) = open_connection();
+        // A paused reader forces a partial nonblocking write on the real socket.
+        let offer = SignalingMessage::SessionDescription(SessionDescription {
+            sdp_type: SdpType::Offer,
+            sdp: "v=0\r\n".repeat(40_000),
+        });
+        let expected = encode_signaling_message(&offer) + &encode_signaling_message(&candidate());
+        connection.send(&offer).expect("queue backpressured SDP");
+        connection.send(&candidate()).expect("queue ICE behind SDP");
+        server
+            .write_all(b"WAITING\n")
+            .expect("reply while output is blocked");
+        assert!(matches!(
+            connection
+                .poll()
+                .expect("read despite backpressure")
+                .as_slice(),
+            [SignalingEvent::Waiting]
+        ));
+        assert_eq!(
+            drain_output(&mut connection, &mut server, expected.len()),
+            expected.as_bytes()
+        );
+    }
+
+    fn drain_output(
+        connection: &mut SignalingConnection,
+        server: &mut UnixStream,
+        length: usize,
+    ) -> Vec<u8> {
+        server.set_nonblocking(true).expect("nonblocking reader");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut received = Vec::new();
+        while received.len() < length {
+            let mut chunk = [0; 4096];
+            match server.read(&mut chunk) {
+                Ok(size) => received.extend_from_slice(&chunk[..size]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                result => panic!("unexpected server read: {result:?}"),
+            }
+            assert!(connection.poll().expect("resume pending writes").is_empty());
+            assert!(Instant::now() < deadline, "queued signaling never drained");
+        }
+        received
+    }
+
+    fn sized_signal(encoded_bytes: usize) -> SignalingMessage {
+        let mut signal = candidate();
+        let overhead = encode_signaling_message(&signal).len();
+        let SignalingMessage::IceCandidate(ice) = &mut signal else {
+            unreachable!()
+        };
+        ice.candidate
+            .push_str(&"x".repeat(encoded_bytes - overhead));
+        signal
+    }
+
+    #[test]
+    fn pending_write_limit_accepts_exact_boundary_and_rejects_larger_envelope() {
+        let limit = SignalingConnection::MAX_PENDING_WRITE_BYTES;
+        let (mut connection, mut server) = open_connection();
+        let signal = sized_signal(limit);
+        connection.send(&signal).expect("exact limit is accepted");
+        assert_eq!(
+            drain_output(&mut connection, &mut server, limit),
+            encode_signaling_message(&signal).as_bytes()
+        );
+        let error = connection
+            .send(&sized_signal(limit + 1))
+            .expect_err("oversized envelope rejected");
+        assert!(error.0.contains("pending signaling output exceeds"));
+        assert_eq!(
+            connection
+                .send(&candidate())
+                .expect_err("overflow is terminal")
+                .0,
+            error.0
+        );
+        assert_eq!(
+            connection.poll().expect_err("poll reports overflow").0,
+            error.0
+        );
+        let mut byte = [0];
+        assert_eq!(
+            server
+                .read(&mut byte)
+                .expect_err("no oversized prefix was written")
+                .kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn pending_write_limit_counts_all_queued_envelopes() {
+        let (mut connection, _server) = open_connection();
+        let signal = sized_signal(SignalingConnection::MAX_PENDING_WRITE_BYTES);
+        connection.send(&signal).expect("first envelope accepted");
+        let error = connection
+            .send(&signal)
+            .expect_err("paused peer cannot accumulate another MiB");
+        assert!(error.0.contains("pending signaling output exceeds"));
+        assert_eq!(
+            connection
+                .poll()
+                .expect_err("queue overflow remains terminal")
+                .0,
+            error.0
+        );
+    }
+
+    #[test]
+    fn write_failure_after_partial_send_is_terminal() {
+        let (mut connection, server) = open_connection();
+        connection
+            .send(&sized_signal(SignalingConnection::MAX_PENDING_WRITE_BYTES))
+            .expect("queue envelope with paused reader");
+        drop(server);
+        let error = connection
+            .poll()
+            .expect_err("peer closed during partial send");
+        assert!(error.0.contains("failed to send signaling message"));
+        assert_eq!(
+            connection
+                .send(&candidate())
+                .expect_err("cannot append after write failure")
+                .0,
+            error.0
+        );
+        assert_eq!(
+            connection
+                .poll()
+                .expect_err("write failure remains terminal")
+                .0,
+            error.0
+        );
+    }
 
     #[test]
     fn idle_connection_stays_available_until_server_closes() {

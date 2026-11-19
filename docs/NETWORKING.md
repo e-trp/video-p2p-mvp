@@ -38,6 +38,8 @@ For different machines, use an address reachable by both clients and configure n
 
 Client polling distinguishes a temporarily idle socket from a server that has closed its output. Complete final messages are delivered once before a closure error on the next poll; final server rejection reasons are preserved. EOF with an unfinished line reports an incomplete message, and further sends fail after observed EOF. The session releases failed signaling once and shows `signaling_unavailable` with reconnect guidance, while retaining the existing transport/player. Host detection uses Refresh; desktop viewer detection uses its independent signaling pump. Reconnect creates a new connection and viewer generation. Run `cargo test -p app-core signaling::tests` and `cargo test -p app-core graceful_signaling_close` for the [EOF/recovery regressions](qa/BUG-004-signaling-eof.md).
 
+Client sends retain partially written SDP/ICE in order when the nonblocking socket is full. A successful send means locally accepted; subsequent polling drains the remaining bytes while still reading server events. The pending encoded output is limited to one MiB. Overflow or a terminal write error makes further sends/polls fail until reconnect, preventing a new envelope from being appended to an abandoned prefix. This client bound does not limit server input or replay history. See [BUG-024 verification](qa/BUG-024-signaling-backpressure.md).
+
 ## ICE Configuration And Diagnostics
 
 Both Rust and WebView peers accept configured STUN/TURN entries. Supported schemes are `stun:`, `stuns:`, `turn:`, and `turns:`. Use one entry per desktop text line or repeat CLI `--ice-server` flags:
