@@ -71,6 +71,31 @@ def binary_identity(binary):
     return identity
 
 
+def await_negotiation_evidence(child, directory, timeout=15):
+    """Let the host save its own negotiation result before runner teardown."""
+    started = time.monotonic()
+    while True:
+        data = report(directory / "host.json")
+        state = data.get("negotiationHost", {}).get("snapshot", {}).get("transport_state")
+        checks = data.get("results", [])
+        if state == "connected" or any(
+                check.get("name") == "Native publication runs without host diagnostic polling"
+                for check in checks):
+            outcome = "host-result"
+        elif data.get("complete") or data.get("fatal") or child.poll() is not None:
+            outcome = "host-exited"
+        elif time.monotonic() - started >= timeout:
+            outcome = "timeout"
+        else:
+            time.sleep(0.1)
+            continue
+        (directory / "negotiation-wait.json").write_text(json.dumps({
+            "outcome": outcome, "elapsed_seconds": time.monotonic() - started,
+            "transport_state": state,
+        }, indent=2) + "\n")
+        return
+
+
 def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=False,
              viewer_binary=None):
     directory = output / ("source-lifecycle" if lifecycle else "audio-on" if audio else "audio-off")
@@ -101,9 +126,11 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
             processes = {"host": {"pid": host.pid, "binary": str(binary)}}
             process_record = directory / "processes.json"
             process_record.write_text(json.dumps(processes, indent=2) + "\n")
+            viewer_started = False
             try:
                 await_host(host, directory / "host.json")
                 with process([str(viewer_binary or binary)], directory / "viewer.log", viewer_env) as viewer:
+                    viewer_started = True
                     processes["viewer"] = {"pid": viewer.pid, "binary": str(viewer_binary or binary)}
                     process_record.write_text(json.dumps(processes, indent=2) + "\n")
                     if lifecycle:
@@ -119,7 +146,11 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
                         (directory / "source-closed").touch()
                     viewer_code = viewer.wait(timeout=60)
             finally:
-                stop.touch()
+                try:
+                    if viewer_started:
+                        await_negotiation_evidence(host, directory)
+                finally:
+                    stop.touch()
             host_code = host.wait(timeout=15)
         reports = {role: report(directory / (role + ".json")) for role in ("host", "viewer")}
         success = host_code == viewer_code == 0 and all(

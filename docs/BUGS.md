@@ -15,15 +15,16 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 
 | Bug | Owning feature | Priority | Status | Kind | Next action |
 | --- | --- | --- | --- | --- | --- |
-| [BUG-023](#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | OPEN | Negotiation failure; cause unknown | Preserve host and viewer negotiation diagnostics on the next reproduction |
+| [BUG-023](#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | INVESTIGATING | Negotiation failure; cause unknown | Reproduce with bounded host evidence retention and ICE/DTLS diagnostics |
 
 ### BUG-023: Retained QA LaunchServices Viewer Fails Initial Negotiation
 
 - **Affected version/components:** untagged `0.1.0`, retained `dev.videop2p.qa.source-lifecycle` bundle, base `4cc9e26`; ownership `BASE-VIEWER-PROBES`.
-- **Priority/status/kind:** P2, OPEN; observed negotiation failure, product versus environment/test cause unknown.
+- **Priority/status/kind:** P2, INVESTIGATING; observed negotiation failure, product versus environment/test cause unknown.
 - **Evidence/reproduction:** first LaunchServices run after the user's Screen Recording grant, `/private/tmp/video-p2p-bug016-nov03-after-grant/`. Host capture reaches running with permission granted. Viewer exchanges SDP and ICE but enters `failed` with zero video/audio received after its 20-second wait. Host's last saved report is waiting for peer connection; the runner stops it when the viewer exits, before the host's 30-second diagnostic timeout.
 - **Expected/actual:** the two local peers should connect and decode the controlled source. Instead, initial negotiation fails before any source switch, so this run does not reproduce BUG-016.
 - **Cause/next action:** unknown; collect both peers' state and ICE/DTLS diagnostics before teardown on another reproduction. Direct and mixed-launch controls pass. A subsequent unchanged LaunchServices run connects and decodes, but fails later under BUG-022. A passing retry does not resolve the initial failure, nor establish a regression of the closed BUG-008.
+- **Follow-up (2026-11-19):** retained November 18 evidence contains successful initial playback in all six sessions (audio on/off and four lifecycle attempts); one lifecycle attempt later fails its foreground guard. These retries do not resolve the original negotiation failure. The QA driver now records browser transport transitions and the host negotiation snapshot; opt-in Rust ICE/DTLS logging is available. The runner waits up to 15 seconds for the host negotiation result before teardown, including viewer exceptions. See [diagnostic verification](qa/BUG-023-negotiation-evidence.md). Direct actual playback passes 22/22 checks, both controlled unpaired-client cases retain the host timeout, and all 19 mandatory commands pass. A fresh LaunchServices QA copy passes foreground setup after explicit activation but reports Screen Recording `required` before capture; this separate permission context cannot establish negotiation behavior. The cause and affected-context closure checks remain open.
 - **Closure criteria:** identify the responsible condition, retain a controlled regression/repair where applicable, and verify repeated initial native playback and cleanup in the affected launch context.
 
 ## Closed Issues

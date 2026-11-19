@@ -60,7 +60,7 @@ class NativeDesktopRunnerTests(unittest.TestCase):
         self.assertEqual(identified["bundle"], {
             "path": str(bundle), "identifier": "dev.videop2p.qa.test"})
 
-    def run_case(self, viewer=None, startup_error=None):
+    def run_case(self, viewer=None, startup_error=None, viewer_error=None, evidence_error=None):
         launched = []
         exited = []
 
@@ -69,15 +69,24 @@ class NativeDesktopRunnerTests(unittest.TestCase):
             launched.append((command, env["VIDEO_P2P_GUI_QA_SCENARIO"]))
             child = Mock(pid=100 + len(launched))
             child.wait.return_value = 0
+            if env["VIDEO_P2P_GUI_QA_SCENARIO"] == "native-viewer":
+                child.wait.side_effect = viewer_error
             try:
                 yield child
             finally:
                 exited.append(child.pid)
 
         fixture = Mock(window="macos-window-42")
+        def collect_evidence(child, directory):
+            self.assertFalse((directory / "host.stop").exists())
+            self.assertNotIn(child.pid, exited)
+            if evidence_error:
+                raise evidence_error
+
         with patch.object(runner.fixtures, "Fixture", return_value=fixture), \
                 patch.object(runner, "process", process), \
                 patch.object(runner, "await_host", side_effect=startup_error), \
+                patch.object(runner, "await_negotiation_evidence", side_effect=collect_evidence) as collect, \
                 patch.object(runner, "report", return_value={"complete": True, "success": True}):
             try:
                 result = runner.run_case(self.host, self.root / "probe", {"Tone": "fixture"},
@@ -87,6 +96,7 @@ class NativeDesktopRunnerTests(unittest.TestCase):
             finally:
                 fixture.close.assert_called_once()
                 self.assertEqual(len(exited), len(launched))
+                self.assertEqual(collect.call_count, int(startup_error is None))
         return launched
 
     def test_selected_binaries_are_launched_and_pids_are_retained(self):
@@ -108,6 +118,50 @@ class NativeDesktopRunnerTests(unittest.TestCase):
         processes = json.loads((self.root / "audio-on/processes.json").read_text())
         self.assertEqual(processes, {"host": {"pid": 101, "binary": str(self.host)}})
         self.assertTrue((self.root / "audio-on/host.stop").exists())
+
+    def test_viewer_failure_collects_host_evidence_before_stop_and_cleanup(self):
+        with self.assertRaisesRegex(RuntimeError, "controlled viewer failure"):
+            self.run_case(viewer_error=RuntimeError("controlled viewer failure"))
+        self.assertTrue((self.root / "audio-on/host.stop").exists())
+
+    def test_evidence_failure_still_stops_host_and_cleans_up(self):
+        with self.assertRaisesRegex(OSError, "controlled evidence failure"):
+            self.run_case(evidence_error=OSError("controlled evidence failure"))
+        self.assertTrue((self.root / "audio-on/host.stop").exists())
+
+    def wait_for_evidence(self, reports, running=True, timeout=15):
+        child = Mock()
+        child.poll.return_value = None if running else 1
+        now = [0.0]
+        def advance(seconds):
+            now[0] += seconds
+        with patch.object(runner, "report", side_effect=reports), \
+                patch.object(runner.time, "monotonic", side_effect=lambda: now[0]), \
+                patch.object(runner.time, "sleep", side_effect=advance):
+            runner.await_negotiation_evidence(child, self.root, timeout)
+        return json.loads((self.root / "negotiation-wait.json").read_text())
+
+    def test_delayed_host_failure_is_saved_after_viewer_exit(self):
+        result = self.wait_for_evidence([{}, {}, {"results": [{
+            "name": "Native publication runs without host diagnostic polling", "result": "FAIL"}]}])
+        self.assertEqual(result["outcome"], "host-result")
+        self.assertAlmostEqual(result["elapsed_seconds"], 0.2)
+
+    def test_connected_host_does_not_delay_teardown(self):
+        result = self.wait_for_evidence([{"negotiationHost": {"snapshot": {
+            "transport_state": "connected"}}}])
+        self.assertEqual(result["outcome"], "host-result")
+        self.assertEqual(result["elapsed_seconds"], 0)
+
+    def test_exited_host_does_not_delay_teardown(self):
+        result = self.wait_for_evidence([{}], running=False)
+        self.assertEqual(result["outcome"], "host-exited")
+        self.assertEqual(result["elapsed_seconds"], 0)
+
+    def test_unresponsive_host_has_bounded_evidence_wait(self):
+        result = self.wait_for_evidence([{}] * 5, timeout=0.3)
+        self.assertEqual(result["outcome"], "timeout")
+        self.assertAlmostEqual(result["elapsed_seconds"], 0.3)
 
 
 if __name__ == "__main__":

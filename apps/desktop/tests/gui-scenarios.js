@@ -14,6 +14,21 @@
     construct(target, args) {
       const peer = Reflect.construct(target, args);
       peers.push(peer);
+      for (const event of ["connectionstatechange", "iceconnectionstatechange", "icegatheringstatechange", "signalingstatechange"]) {
+        peer.addEventListener(event, () => {
+          const transition = { time: Date.now(), event, connection: peer.connectionState,
+            ice: peer.iceConnectionState, gathering: peer.iceGatheringState, signaling: peer.signalingState,
+            visibility: document.visibilityState };
+          const history = evidence.negotiationEvents ??= [];
+          history.push(transition);
+          if (history.length > 100) history.shift();
+          // Request transport evidence before production failure handling closes the peer.
+          void peer.getStats().then((stats) => {
+            transition.stats = [...stats.values()].filter((stat) =>
+              ["transport", "candidate-pair", "local-candidate", "remote-candidate"].includes(stat.type));
+          }).catch((error) => { transition.statsError = String(error); });
+        });
+      }
       return peer;
     },
   });
@@ -533,7 +548,11 @@
       await check("Native publication runs without host diagnostic polling", async () => {
         await until(async () => {
           await refresh();
-          return (await snapshot()).transport_state === "connected";
+          const state = await snapshot();
+          evidence.negotiationHost = { time: Date.now(), window: await invoke("gui_qa_window_state"),
+            visibility: document.visibilityState, snapshot: state };
+          await persist();
+          return state.transport_state === "connected";
         }, "native viewer connected", 30000);
         const before = await snapshot();
         await sleep(2200);

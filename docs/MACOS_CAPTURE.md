@@ -8,7 +8,7 @@
 - Xcode Command Line Tools (`xcrun`, `clang`, macOS SDK)
 - Screen Recording access for the desktop app or the terminal running the CLI probe
 
-Passive catalog refresh checks `CGPreflightScreenCaptureAccess` and does not request permission. An explicit capture start can call `CGRequestScreenCaptureAccess`. If macOS requires relaunch after granting permission, restart the app/terminal, refresh the catalog, select a native source, and retry capture. Enumeration uses ScreenCaptureKit, not Accessibility/Apple Events.
+Passive catalog refresh checks `CGPreflightScreenCaptureAccess` and does not request permission. An explicit capture start can call `CGRequestScreenCaptureAccess`. If macOS requires relaunch after granting permission, restart the app/terminal, refresh the catalog, select a native source, and retry capture. Catalog enumeration uses CoreGraphics; capture startup resolves sources through ScreenCaptureKit. Neither path uses Accessibility/Apple Events.
 
 ## Native Sources
 

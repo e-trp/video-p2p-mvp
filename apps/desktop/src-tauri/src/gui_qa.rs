@@ -9,6 +9,56 @@ use std::sync::{
 };
 use tauri::{Manager, State, WebviewWindow, plugin::TauriPlugin, webview::PageLoadEvent};
 
+struct NegotiationLogger;
+
+impl log::Log for NegotiationLogger {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= log::Level::Debug
+            && (metadata.target().starts_with("webrtc_ice")
+                || metadata.target().starts_with("webrtc::ice_transport")
+                || metadata.target().starts_with("webrtc::dtls_transport")
+                || metadata.target().starts_with("dtls"))
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            let elapsed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            eprintln!(
+                "QA {} {} {}: {}",
+                elapsed.as_millis(),
+                record.level(),
+                record.target(),
+                record.args()
+            );
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NegotiationLogger;
+    use log::{Level, Log, Metadata};
+
+    #[test]
+    fn negotiation_logger_limits_targets_and_verbosity() {
+        for (target, level, expected) in [
+            ("webrtc_ice::agent", Level::Debug, true),
+            ("webrtc::ice_transport", Level::Info, true),
+            ("webrtc::dtls_transport", Level::Warn, true),
+            ("dtls::conn", Level::Error, true),
+            ("webrtc_ice::agent", Level::Trace, false),
+            ("app_core", Level::Error, false),
+        ] {
+            let metadata = Metadata::builder().target(target).level(level).build();
+            assert_eq!(NegotiationLogger.enabled(&metadata), expected, "{target}");
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub(crate) struct Configuration {
     scenario: String,
@@ -162,6 +212,12 @@ pub(crate) fn plugin() -> TauriPlugin<tauri::Wry> {
             let config_dir = std::env::var_os("VIDEO_P2P_MVP_CONFIG_DIR")
                 .ok_or("GUI QA requires an isolated VIDEO_P2P_MVP_CONFIG_DIR")?;
             std::fs::create_dir_all(config_dir)?;
+            if std::env::var_os("VIDEO_P2P_GUI_QA_NEGOTIATION_LOG").is_some() {
+                static LOGGER: NegotiationLogger = NegotiationLogger;
+                log::set_logger(&LOGGER)
+                    .map_err(|error| format!("cannot enable QA negotiation logging: {error}"))?;
+                log::set_max_level(log::LevelFilter::Debug);
+            }
             app.manage(QaState {
                 configuration: Configuration {
                     scenario: std::env::var("VIDEO_P2P_GUI_QA_SCENARIO")?,

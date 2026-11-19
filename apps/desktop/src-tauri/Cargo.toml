@@ -15,11 +15,12 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 app-core = { path = "../../../crates/app-core" }
+log = { version = "0.4", optional = true }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
 
 [features]
 default = []
-gui-qa = []
+gui-qa = ["dep:log"]
 
 [workspace]
