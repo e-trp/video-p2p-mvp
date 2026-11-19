@@ -15,17 +15,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 
 | Bug | Owning feature | Priority | Status | Kind | Next action |
 | --- | --- | --- | --- | --- | --- |
-| [BUG-024](#bug-024-nonblocking-signaling-writes-lose-partial-messages) | [BASE-SIGNALING](../todo.md#webrtc-and-signaling) | P2 | INVESTIGATING | Client signaling defect | Record the verified fixing commit |
 | [BUG-023](#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | INVESTIGATING | Negotiation failure; cause unknown | Reproduce with bounded host evidence retention and ICE/DTLS diagnostics |
-
-### BUG-024: Nonblocking Signaling Writes Lose Partial Messages
-
-- **Affected version/components:** untagged `0.1.0`, base `ba85806`, `app-core::signaling::SignalingConnection`; ownership `BASE-SIGNALING`.
-- **Priority/status/kind:** P2, INVESTIGATING; reproducible client signaling code defect.
-- **Evidence/reproduction:** pause the receiving end of a local socket and send an SDP envelope larger than its writable buffer, followed by ICE. The regression `backpressured_signals_resume_without_truncation_or_reordering` fails before the fix with `Resource temporarily unavailable (os error 35)` on macOS; `/private/tmp/video-p2p-bug024/before.log`. The controlled socket-pressure scenario is deterministic on the recorded machine; incidence in normal sessions is unknown.
-- **Expected/actual:** temporary backpressure should preserve the SDP tail and subsequent ICE in order. `write_all` on the nonblocking socket can write a prefix before returning `WouldBlock`; the original client discarded the tail and could append a later message to that incomplete line.
-- **Cause/repair:** outgoing envelopes lacked pending-byte storage and a write offset. The client now buffers up to one MiB, resumes from the exact offset during polling, and makes terminal send failures reject further writes. This independently reproduced defect is not established as the cause of BUG-023.
-- **Closure criteria:** controlled failing-before/passing-after socket regression, queue-boundary and terminal-error tests, normal session/EOF regressions, both workspace gates and available browser playback/recovery probes.
 
 ### BUG-023: Retained QA LaunchServices Viewer Fails Initial Negotiation
 
@@ -39,6 +29,41 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 
 ## Closed Issues
 
+| Bug | Owning feature | Priority | Status | Kind | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| [BUG-001](#bug-001-intermittent-wkwebview-playback-probe-failure) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | CLOSED | Test fixture lifecycle | Connection-relative host lifetime; slow-start and all browser modes verified |
+| [BUG-002](#bug-002-tauri-artifact-cleanup-is-blocked-by-root-ownership) | [BASE-DEV-WORKFLOW](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Local environment | Both workspace cleanups succeeded; both target directories are absent |
+| [BUG-003](#bug-003-rejected-signaling-clients-can-relay-and-remove-the-registered-peer) | [BASE-SIGNALING](../todo.md#webrtc-and-signaling) | P1 | CLOSED | Registration lifecycle | Rejected-client isolation and failed-registration rollback verified for both roles |
+| [BUG-004](#bug-004-graceful-signaling-disconnect-is-reported-as-connected) | [BASE-SIGNALING](../todo.md#webrtc-and-signaling) | P1 | CLOSED | Client connection lifecycle | EOF/recovery/reconnect verified; both browsers keep decoding after viewer signaling loss |
+| [BUG-006](#bug-006-prototype-buttons-remain-disabled-after-valid-form-edits) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Input readiness | Empty/valid edits update both prototype guards immediately with polling disabled |
+| [BUG-007](#bug-007-desktop-diagnostics-overflow-the-window-horizontally) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | GUI layout | Expanded diagnostics fit native widths 1120/800/600; screenshot QA remains separate |
+| [BUG-005](#bug-005-desktop-command-arguments-do-not-match-tauri-ipc) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P1 | CLOSED | Desktop IPC contract | Debug and two bundled runs pass configuration/restart/decoded media/Stop acceptance |
+| [BUG-008](#bug-008-tauri-viewer-stays-connecting-without-decoded-media) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P1 | CLOSED | Native ICE address path | Authenticated peer-reflexive checks replace remote mDNS queries; native/browser/Tauri regressions pass |
+| [BUG-009](#bug-009-packaged-gui-run-stalls-during-refresh-preference-checks) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Test fixture foreground lifecycle | Own QA window focus/native precondition; two complete bundled controls/restart runs pass |
+| [BUG-011](#bug-011-source-menu-selection-mismatch-during-live-gui-automation) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Source selection / refresh ordering | Stable focused/open menu, synchronous selection and stale-refresh isolation verified |
+| [BUG-012](#bug-012-unavailable-source-selection-reports-success) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | IPC result feedback | Missing-source errors preserve selection and recover on refresh |
+| [BUG-013](#bug-013-command-line-window-capture-aborts-before-startup) | [BASE-MACOS-CAPTURE](../todo.md#macos-capture-and-codec-implementation) | P2 | CLOSED | Native initialization | Public display query prevents standalone window abort; five before-fix crashes and seven after-fix scenarios verified |
+| [BUG-014](#bug-014-concurrent-audio-fixture-does-not-establish-source-isolation) | [BASE-MACOS-CAPTURE](../todo.md#macos-capture-and-codec-implementation) | P2 | CLOSED | Test fixture launch attribution | Same-binary launch comparison verifies concurrent isolation, opt-out and cleanup |
+| [BUG-018](#bug-018-gui-restart-test-selects-its-own-disappearing-window) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | GUI fixture source lifetime | Controlled source survives restart; exact restoration and separate removal checks pass |
+| [BUG-021](#bug-021-source-label-test-compares-stale-window-metadata) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Test expectation / live catalog | Compare the applied catalog; controlled rename retains identity/audio |
+| [BUG-017](#bug-017-session-commands-block-the-native-window-event-loop) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Desktop command dispatch | Controlled responsiveness and command errors pass; broader controls/preferences/playback acceptance completed |
+| [BUG-019](#bug-019-gui-viewer-frame-predicate-times-out-in-a-hidden-window) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | CLOSED | GUI playback verification | Restore current QA window visibility; hidden-start and repeated hide/restore pass with pixels/PCM |
+| [BUG-020](#bug-020-chrome-probe-profile-cleanup-fails-with-enotempty) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | CLOSED | Probe cleanup | Bounded process-group teardown and late-profile-write retries; failure boundaries and real browsers verified |
+| [BUG-010](#bug-010-late-viewer-test-races-the-server-waiting-response) | [BASE-SIGNALING](../todo.md#webrtc-and-signaling) | P2 | CLOSED | Test fixture ordering | Controlled regression and hosted Ubuntu/macOS acceptance on unchanged fix |
+| [BUG-015](#bug-015-transient-catalog-failure-replaces-the-selected-source) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Catalog retention | Controlled error/recovery regression and actual bundled switch/restore/closure pass |
+| [BUG-022](#bug-022-native-lifecycle-qa-cannot-restore-hidden-windows) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | CLOSED | Native GUI QA visibility | Controlled hidden-window restoration and actual bundled lifecycle/Stop pass |
+| [BUG-016](#bug-016-native-capture-fails-when-starting-a-replacement-source) | [BASE-MACOS-CAPTURE](../todo.md#macos-capture-and-codec-implementation) | P2 | CLOSED | Native catalog/capture interaction | CoreGraphics metadata avoids shared-path ScreenCaptureKit client interference; repeated actual lifecycle passes |
+| [BUG-024](#bug-024-nonblocking-signaling-writes-lose-partial-messages) | [BASE-SIGNALING](../todo.md#webrtc-and-signaling) | P2 | CLOSED | Client signaling backpressure | Ordered partial writes, bounded queue and terminal failures verified |
+
+### BUG-024: Nonblocking Signaling Writes Lose Partial Messages
+
+- **Affected version/components:** untagged `0.1.0`, base `ba85806`, `app-core::signaling::SignalingConnection`; ownership `BASE-SIGNALING`.
+- **Priority/status/kind:** P2, CLOSED; reproducible client signaling code defect.
+- **Evidence/reproduction:** pause the receiving end of a local socket and send an SDP envelope larger than its writable buffer, followed by ICE. The regression `backpressured_signals_resume_without_truncation_or_reordering` fails before the fix with `Resource temporarily unavailable (os error 35)` on macOS; `/private/tmp/video-p2p-bug024/before.log`. The controlled socket-pressure scenario is deterministic on the recorded machine; incidence in normal sessions is unknown.
+- **Expected/actual:** temporary backpressure should preserve the SDP tail and subsequent ICE in order. `write_all` on the nonblocking socket can write a prefix before returning `WouldBlock`; the original client discarded the tail and could append a later message to that incomplete line.
+- **Cause/repair:** outgoing envelopes lacked pending-byte storage and a write offset. The client now buffers up to one MiB, resumes from the exact offset during polling, and makes terminal send failures reject further writes. This independently reproduced defect is not established as the cause of BUG-023.
+- **Closure criteria:** controlled failing-before/passing-after socket regression, queue-boundary and terminal-error tests, normal session/EOF regressions, both workspace gates and available browser playback/recovery probes.
+- **Fixing commit/verification:** `afae23a`, untagged `0.1.0`; four socket-pressure/boundary/error regressions and all 19 per-change commands pass, including both workspaces and all four WebKit/Chrome playback/recovery probes. See [verification and cleanup](qa/BUG-024-signaling-backpressure.md). No evidence links this defect to BUG-023.
 
 ### BUG-016: Native Capture Fails When Starting a Replacement Source
 

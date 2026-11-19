@@ -43,3 +43,5 @@ All 19 mandatory and supplemental commands pass. Exact commands, exit codes and 
 README, architecture and QA checklist were reviewed and remain accurate for this client-only fix. The networking guide documents queue semantics and limits; TODO links this regression. No version/tag or feature-counter increment is warranted. BUG-023 and broader device/network/release QA remain open.
 
 Final diff/whitespace review passes, with 173 relative links/anchors and six shell blocks checked. Tracked text contains no Cyrillic prose. After the gate and owned probes finished, `cargo clean` removed 8,569 files (1.8 GiB); desktop workspace cleanup removed 10,469 files (2.5 GiB). Logs remain outside both target directories.
+
+Fixing commit: `afae23a`. Bug closure is a record-only follow-up to the tested tree.
