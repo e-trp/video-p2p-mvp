@@ -45,3 +45,5 @@ The final macOS gate after the shared QA-driver change records all 19 mandatory/
 README, architecture, installation, desktop/QA guides and TODO were reviewed. The affected guides document the Debian scope, runner commands, retained artifacts and capability guard; stale TODO statements about the already closed BUG-016 were corrected. The task adds no dependencies to application manifests and does not change first-party versions, tags or the feature counter.
 
 No project build/QA process or named Debian test container remains. After all final probes, host `cargo clean` removes 8,569 files (1.8 GiB), and `cargo clean --manifest-path apps/desktop/src-tauri/Cargo.toml` removes 11,013 files (2.8 GiB). Registry caches, sources, user preferences and unrelated Docker resources are preserved. The reproducible image and logs remain available; both host target directories are absent. Final diff/whitespace, tracked-text language, relative-link/anchor and shell/YAML syntax reviews pass.
+
+Implementation/fixing commit: `ded94a6`. The BUG-026 closure is a record-only follow-up to the verified tree; BUG-023 and BUG-025 remain unresolved.
