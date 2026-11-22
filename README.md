@@ -67,7 +67,7 @@ cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --a
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --all-features
 ```
 
-Local sockets and macOS codec services must be available for media integration tests. Root CI runs Rust and viewer lifecycle checks on Linux/macOS, plus native sample extraction tests on macOS. It does not build/package Tauri or run the GUI/browser probe.
+Local sockets and macOS codec services must be available for media integration tests. The Ubuntu/macOS CI matrix runs root Rust and viewer lifecycle checks, plus native sample extraction on macOS. A separate [Debian 13 Docker job](docs/DEBIAN_CI.md) checks both Rust workspaces, builds Tauri and tests actual WebKitGTK startup/IPC in a virtual X11 display. CI does not establish native capture/playback or packaged distribution acceptance.
 
 [AGENTS.md](AGENTS.md) defines the complete per-change gate, available native/browser probes, English-only project content, and final `cargo clean` for both workspaces after all checks.
 

@@ -10,28 +10,31 @@
   const evidence = { scenario: config.scenario, userAgent: navigator.userAgent, results, errors };
   const peers = [];
   // Observe real browser peers for failure evidence without changing their configuration or methods.
-  window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
-    construct(target, args) {
-      const peer = Reflect.construct(target, args);
-      peers.push(peer);
-      for (const event of ["connectionstatechange", "iceconnectionstatechange", "icegatheringstatechange", "signalingstatechange"]) {
-        peer.addEventListener(event, () => {
-          const transition = { time: Date.now(), event, connection: peer.connectionState,
-            ice: peer.iceConnectionState, gathering: peer.iceGatheringState, signaling: peer.signalingState,
-            visibility: document.visibilityState };
-          const history = evidence.negotiationEvents ??= [];
-          history.push(transition);
-          if (history.length > 100) history.shift();
-          // Request transport evidence before production failure handling closes the peer.
-          void peer.getStats().then((stats) => {
-            transition.stats = [...stats.values()].filter((stat) =>
-              ["transport", "candidate-pair", "local-candidate", "remote-candidate"].includes(stat.type));
-          }).catch((error) => { transition.statsError = String(error); });
-        });
-      }
-      return peer;
-    },
-  });
+  // Some WebKitGTK builds omit WebRTC; non-media QA still exercises the shell.
+  if (typeof window.RTCPeerConnection === "function") {
+    window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
+      construct(target, args) {
+        const peer = Reflect.construct(target, args);
+        peers.push(peer);
+        for (const event of ["connectionstatechange", "iceconnectionstatechange", "icegatheringstatechange", "signalingstatechange"]) {
+          peer.addEventListener(event, () => {
+            const transition = { time: Date.now(), event, connection: peer.connectionState,
+              ice: peer.iceConnectionState, gathering: peer.iceGatheringState, signaling: peer.signalingState,
+              visibility: document.visibilityState };
+            const history = evidence.negotiationEvents ??= [];
+            history.push(transition);
+            if (history.length > 100) history.shift();
+            // Request transport evidence before production failure handling closes the peer.
+            void peer.getStats().then((stats) => {
+              transition.stats = [...stats.values()].filter((stat) =>
+                ["transport", "candidate-pair", "local-candidate", "remote-candidate"].includes(stat.type));
+            }).catch((error) => { transition.statsError = String(error); });
+          });
+        }
+        return peer;
+      },
+    });
+  }
   const el = (id) => document.getElementById(id);
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -181,6 +184,7 @@
       assert(row("session", "Mode") === "idle", "Fresh/restored app did not start idle");
       assert(el("viewer-playback").hidden && el("viewer-sound-btn").disabled, "Idle player controls are active");
       return { nativeWindow: await invoke("gui_qa_window_state"),
+        webRtcAvailable: typeof window.RTCPeerConnection === "function",
         permission: row("capture-catalog", "Permission"), origin: row("capture-catalog", "Origin"),
         sources: el("source-picker").options.length, width: innerWidth, height: innerHeight };
     });

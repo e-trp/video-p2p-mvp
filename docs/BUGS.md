@@ -16,6 +16,8 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | Bug | Owning feature | Priority | Status | Kind | Next action |
 | --- | --- | --- | --- | --- | --- |
 | [BUG-023](#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | INVESTIGATING | Negotiation failure; cause unknown | Reproduce with bounded host evidence retention and ICE/DTLS diagnostics |
+| [BUG-025](#bug-025-macos-browser-gate-intermittently-fails-media-or-process-cleanup) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | OPEN | Test/environment failure; cause unknown | Reproduce with desktop/display state and owned-process diagnostics |
+| [BUG-026](#bug-026-gui-qa-aborts-when-webkit-omits-webrtc) | [BASE-DEV-WORKFLOW](../todo.md#ui-preferences-and-tooling) | P2 | INVESTIGATING | QA driver capability assumption | Record fixing commit after verified Debian/macOS acceptance |
 
 ### BUG-023: Retained QA LaunchServices Viewer Fails Initial Negotiation
 
@@ -26,6 +28,25 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 - **Cause/next action:** unknown; collect both peers' state and ICE/DTLS diagnostics before teardown on another reproduction. Direct and mixed-launch controls pass. A subsequent unchanged LaunchServices run connects and decodes, but fails later under BUG-022. A passing retry does not resolve the initial failure, nor establish a regression of the closed BUG-008.
 - **Follow-up (2026-11-19):** retained November 18 evidence contains successful initial playback in all six sessions (audio on/off and four lifecycle attempts); one lifecycle attempt later fails its foreground guard. These retries do not resolve the original negotiation failure. The QA driver now records browser transport transitions and the host negotiation snapshot; opt-in Rust ICE/DTLS logging is available. The runner waits up to 15 seconds for the host negotiation result before teardown, including viewer exceptions. See [diagnostic verification](qa/BUG-023-negotiation-evidence.md). Direct actual playback passes 22/22 checks, both controlled unpaired-client cases retain the host timeout, and all 19 mandatory commands pass. A fresh LaunchServices QA copy passes foreground setup after explicit activation but reports Screen Recording `required` before capture; this separate permission context cannot establish negotiation behavior. The cause and affected-context closure checks remain open.
 - **Closure criteria:** identify the responsible condition, retain a controlled regression/repair where applicable, and verify repeated initial native playback and cleanup in the affected launch context.
+
+### BUG-025: macOS Browser Gate Intermittently Fails Media or Process Cleanup
+
+- **Affected version/components:** untagged `0.1.0`, base `0e5967e`, macOS arm64 browser probes during the November 19 Debian-CI task; ownership `BASE-VIEWER-PROBES`.
+- **Priority/status/kind:** P2, OPEN; observed test/environment failures, not an established application regression.
+- **Evidence/reproduction:** `/private/tmp/video-p2p-debian-qa/checks/17.log` records successful WKWebView decoding/recovery followed by `kill EPERM` during owned-process teardown. `18.log` records connected Chrome video but zero decoded audio samples/PCM. `19.log` records a Chrome recovery timeout with `CVDisplayLinkCreateWithCGDisplay failed` diagnostics. These occurred in one unattended mandatory gate while Docker compilation was active; the exact display/session and process-ownership states were not retained. Reliability is unknown.
+- **Expected/actual:** browser probes should decode video/audio, recover the picture and stop their owned processes. Three commands returned nonzero for cleanup/media reasons. See [Debian task QA](qa/debian-0.1.0-0e5967e.md) for the preserved commands and subsequent attempts.
+- **Cause/next action:** unknown. On November 22 the unchanged WebKit recovery, Chrome playback and Chrome recovery probes pass, including cleanup; successful retries do not establish a repair. Capture display/session activity and process group ownership during a controlled repeat before altering media or cleanup code. Do not suppress EPERM or weaken decoded-audio assertions.
+- **Closure criteria:** identify the failing environmental/test condition, retain a controlled reproduction and repair where applicable, then verify normal/recovery media and owned-process cleanup in both browsers. No fixing commit or release closure is claimed.
+
+### BUG-026: GUI QA Aborts When WebKit Omits WebRTC
+
+- **Affected version/components:** untagged `0.1.0`, base `0e5967e`, `apps/desktop/tests/gui-scenarios.js`; ownership `BASE-DEV-WORKFLOW`.
+- **Priority/status/kind:** P2, INVESTIGATING; QA driver defect, not missing Linux capture implementation.
+- **Evidence/reproduction:** Debian 13 arm64 WebKitGTK 2.54.0 starts the Tauri window but the window-visibility scenario produces no report and reaches the runner's 90-second timeout. `/private/tmp/video-p2p-debian-qa/run-2/desktop-smoke/` retains the logs. A native GTK/WebKit probe in the same image reports `typeof RTCPeerConnection === "undefined"` and `TypeError: A Proxy's 'target' should be an Object` for the observer's unconditional Proxy construction; see `webkit-capabilities-c.log` in the same QA root.
+- **Expected/actual:** shell startup/IPC/window tests should run without a WebRTC capability. The observer throws before the driver's reporting/error-handling block, so even non-media tests never start.
+- **Cause/repair:** install the peer observer only when the native constructor exists, and record availability in initial-render evidence. Production viewer unsupported-capability handling is unchanged; media tests still require actual peers/decoding.
+- **Closure criteria:** actual Debian Tauri startup/IPC/window restoration passes with WebRTC absent; normal macOS WebRTC GUI tests retain negotiation/media observation; required regression checks and cleanup pass.
+- **Verification (2026-11-22):** final Debian run passes every step and 3/3 GUI checks with `webRtcAvailable=false`; real macOS Tauri viewer passes 7/7 with `webRtcAvailable=true` and eight observed negotiation transitions. All 21 final macOS commands pass. See [task QA](qa/debian-0.1.0-0e5967e.md).
 
 ## Closed Issues
 

@@ -5,6 +5,31 @@ on:
   pull_request:
 
 jobs:
+  debian:
+    name: Debian 13 container / Rust and Tauri
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Build Debian test image
+        run: docker build --pull -f ci/debian/Dockerfile -t video-p2p-debian-ci .
+      - name: Check both workspaces and start the desktop app
+        run: |
+          mkdir -p artifacts/debian
+          docker run --rm --init --shm-size=512m \
+            --mount "type=bind,source=$PWD/artifacts/debian,target=/artifacts" \
+            video-p2p-debian-ci
+      - name: Upload Debian logs and desktop report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debian-13-checks
+          path: artifacts/debian
+          if-no-files-found: warn
+
   check:
     strategy:
       matrix:

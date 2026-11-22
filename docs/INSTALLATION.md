@@ -37,6 +37,8 @@ cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --al
 
 Full checks and native/browser test requirements are in [QA](QA_CHECKLIST.md), [macOS capture](MACOS_CAPTURE.md), and [viewer playback](VIEWER_PLAYBACK.md).
 
+For an isolated Debian 13 build, both-workspace tests and a real Tauri startup check in a virtual X11 display, use the [Debian Docker/CI guide](DEBIAN_CI.md). The same container runs in GitHub Actions; this does not implement or validate Linux media capture.
+
 ## Development Run
 
 Start signaling from the repository root:

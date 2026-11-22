@@ -49,7 +49,7 @@ node --test scripts/probe-cleanup.test.mjs
 python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 ```
 
-Root CI runs the root Rust/Node checks on Linux/macOS, plus `sh scripts/test-macos-capture.sh` on macOS. It does not check/package Tauri or run native browser playback probes. Native extraction and codec tests use synthetic sample buffers/frames, not actual screen recording.
+The Ubuntu/macOS CI matrix runs root Rust/Node checks, plus `sh scripts/test-macos-capture.sh` on macOS. The separate [Debian container job](DEBIAN_CI.md) checks both workspaces, links the Tauri application and runs a real WebKitGTK startup/IPC/window-restoration smoke in Xvfb. It does not package Tauri or run native media/browser playback probes. Native extraction and codec tests use synthetic sample buffers/frames, not actual screen recording.
 
 The [BUG-010 record](qa/BUG-010-late-viewer-ordering.md) investigates Ubuntu CI's late-join assertion race and records controlled failing-before/passing-after local verification. The 2026-10-29 follow-up confirms successful hosted Ubuntu and macOS jobs on a published descendant containing the unchanged fixing implementation; BUG-010 is closed. Other release scenarios remain separate.
 

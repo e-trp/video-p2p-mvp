@@ -21,7 +21,7 @@ Use `[x]` only for fully completed results. `[ ]` marks outstanding work. Runtim
 | Newly completed feature IDs since adopting this policy | None — `0/5`; the existing inventory is the baseline |
 | Last passing full-project QA checkpoint | None; automated checks alone do not satisfy manual QA |
 | Next feature milestone | M1, after actionable bugs; baseline macOS capture/playback QA is the first feature prerequisite |
-| Release gate | Open; [the latest GUI follow-up](docs/qa/BUG-019-viewer-visibility.md) records passing controlled visibility, pixels/PCM, preferences and contention regressions, with broader permission transitions open; [required-permission controls and bundled source lifecycle](docs/qa/native-lifecycle-2026-11-03.md) pass; [browser cleanup](docs/qa/BUG-020-probe-cleanup.md) is verified; [Ubuntu CI acceptance](docs/BUGS.md#bug-010-late-viewer-test-races-the-server-waiting-response) passes; intermittent LaunchServices negotiation, OS/device/network and distribution QA remain outstanding |
+| Release gate | Open; [the latest GUI follow-up](docs/qa/BUG-019-viewer-visibility.md) records passing controlled visibility, pixels/PCM, preferences and contention regressions, with broader permission transitions open; [required-permission controls and bundled source lifecycle](docs/qa/native-lifecycle-2026-11-03.md) pass; [browser cleanup](docs/qa/BUG-020-probe-cleanup.md) is verified; [Ubuntu CI acceptance](docs/BUGS.md#bug-010-late-viewer-test-races-the-server-waiting-response) passes; intermittent LaunchServices negotiation and browser-probe reliability, OS/device/network and distribution QA remain outstanding |
 
 Update this checkpoint as feature IDs are completed. Keep ordinary task commits separate. Run full QA at each milestone, before any version tag, and at five newly completed features at the latest. Record the covered IDs and reset the counter only after a passing full QA run. Documentation, refactoring, and fixes do not count as features. Tag only a verified release commit; a docs-only update keeps `0.1.0`.
 
@@ -70,11 +70,11 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 ### UI, Preferences, and Tooling
 
 - [x] **BASE-DESKTOP-CONTROLS:** Host/viewer preparation, source picker, capture start/poll/stop, session stop/reset, and manual reconnect with recovery guidance. Real Tauri GUI defects are tracked in the bug register.
-- [x] Native desktop QA accepts a separate viewer executable and records both executable identities and launched PIDs; portable selection/error/cleanup regressions support reproducible [BUG-016 client-identity comparisons](docs/qa/BUG-016-client-identity.md). The capture bug remains unresolved; this tooling does not count as a new feature.
+- [x] Native desktop QA accepts a separate viewer executable and records both executable identities and launched PIDs; portable selection/error/cleanup regressions support reproducible [BUG-016 client-identity comparisons](docs/qa/BUG-016-client-identity.md). The capture repair is recorded under BUG-016; this tooling does not count as a new feature.
 - [x] Native QA controls restore hidden windows before focus/interaction, with a failing-before/passing-after real-window regression and actual bundled source lifecycle/Stop acceptance; see [BUG-022 verification](docs/qa/BUG-022-native-window-visibility.md). This is test tooling, not a new product feature.
 - [x] Source selection survives Auto Refresh and native Accessibility menu interaction; unavailable-source errors preserve the prior selection. [BUG-011/BUG-012 verification](docs/qa/BUG-011-source-selection.md) records six focused checks, three native selections, and mandatory verification. Fixes do not advance the `0/5` feature counter.
-- [x] Desktop session commands execute on blocking workers, preserving native window responsiveness during session mutex contention and returning actual IPC results/errors; see [BUG-017 verification](docs/qa/BUG-017-command-dispatch.md). Standalone source replacement remains open under BUG-016; the retained-bundle lifecycle now passes.
-- [x] Catalog failure preserves the last runtime source list, selection/preferences and confirmed UI controls, with stale diagnostics and permission-loss handling; controlled backend and GUI regressions are recorded in [BUG-015 QA](docs/qa/BUG-015-catalog-refresh.md). Actual bundled replacement/restoration/closure now passes; standalone restart remains open in the bug register.
+- [x] Desktop session commands execute on blocking workers, preserving native window responsiveness during session mutex contention and returning actual IPC results/errors; see [BUG-017 verification](docs/qa/BUG-017-command-dispatch.md). The subsequent BUG-016 repair verifies standalone source replacement; the retained-bundle lifecycle also passes.
+- [x] Catalog failure preserves the last runtime source list, selection/preferences and confirmed UI controls, with stale diagnostics and permission-loss handling; controlled backend and GUI regressions are recorded in [BUG-015 QA](docs/qa/BUG-015-catalog-refresh.md). Actual bundled replacement/restoration/closure passes; the subsequent BUG-016 repair also verifies standalone restart.
 - [x] Transport/capture/playback diagnostics, selected ICE path, and available RTT/bitrate/bytes/loss metrics.
 - [x] Persisted room/signaling/ICE/source/audio selection and Auto Refresh preferences; polling preserves unsaved form edits.
 - [x] Custom STUN/TURN validation and configuration propagation to Rust/WebView peers through CLI/Tauri settings.
@@ -92,7 +92,11 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 - [x] Synthetic GUI playback verifies current window visibility before element-frame/pixel observations and records both frame counters. Hidden-start and repeated hide/restore checks preserve the peer/generation, with actual decoded PCM, sound controls and Stop/reconnect verified. See [BUG-019 verification](docs/qa/BUG-019-viewer-visibility.md); installed application and permission-transition QA remain separate.
 - [x] Native negotiation QA retains the host result before teardown, bounded browser transition evidence and opt-in ICE/DTLS logs; actual playback and controlled-failure checks pass. [BUG-023 diagnostics](docs/qa/BUG-023-negotiation-evidence.md) do not resolve the intermittent LaunchServices connection defect.
 
+- [x] **BASE-DEV-WORKFLOW:** Debian 13 Docker/CI checks both Rust workspaces, JS/Python tests and real Tauri startup/IPC/window restoration. The complete local arm64 run passes; [Debian CI](docs/DEBIAN_CI.md) documents local use and artifacts. This is tooling, not Linux capture/playback acceptance.
+
 ## PARTIALLY COMPLETED — INCOMPLETE
+
+- [ ] Hosted amd64 acceptance of the Debian GitHub job remains unrun until the CI changes are pushed. Local arm64 verification is recorded in [Debian task QA](docs/qa/debian-0.1.0-0e5967e.md); Linux media/distribution milestones remain incomplete.
 
 | Outcome | Existing implementation | Required completion |
 | --- | --- | --- |
