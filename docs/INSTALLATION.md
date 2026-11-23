@@ -64,13 +64,13 @@ From the repository root:
 ./scripts/build-desktop-release.sh
 ```
 
-The helper runs Python-based icon generation and `cargo tauri icon`, then runs `cargo tauri build` from `apps/desktop/src-tauri`. Standalone icon regeneration is available through:
+The helper runs Python-based icon generation, then runs `cargo tauri build` from `apps/desktop/src-tauri`. Standalone icon regeneration is available through:
 
 ```bash
 ./scripts/generate-desktop-icons.sh
 ```
 
-Current bundle configuration targets macOS `.app` and `.dmg`, uses identifier `dev.videop2p.desktop`, and declares minimum macOS 12.3. Linux release bundle targets are not configured. Signing/notarization automation, build/install validation, and packaged playback QA remain outstanding; the existence of a helper is not evidence of a tested release bundle.
+The base bundle configuration targets macOS `.app` and `.dmg`, uses identifier `dev.videop2p.desktop`, and declares minimum macOS 12.3. `tauri.linux.conf.json` selects `.deb` on Linux. The [desktop distribution workflow](DISTRIBUTION.md) builds development installers for Apple Silicon, Intel and Linux amd64 and can prepare a draft Release for an existing verified tag. macOS development installers use ad-hoc signatures; Developer ID signing/notarization, installation and packaged playback acceptance remain outstanding.
 
 ## Saved Preferences
 
@@ -139,4 +139,4 @@ Source/audio changes and catalog rebinding stop the old capture. Reconnect rebui
 
 ### Release bundling fails
 
-Check Tauri platform dependencies, Python 3, CMake, and the release helper's terminal output. The current config targets macOS bundles. Signing/notarization and install/playback validation are not automated or verified in this repository. Record observed failures in the [bug register](BUGS.md) with feature ownership and link them from the [QA checklist](QA_CHECKLIST.md) evidence. For the known local artifact-cleanup ownership issue, see BUG-002 in the register.
+Check Tauri platform dependencies, Python 3, CMake, and the release helper's terminal output. The distribution wrapper requires Python 3.11+; CI retains build and cleanup logs as separate artifacts. Review [distribution scope](DISTRIBUTION.md#platform-scope) for signing and Linux limitations. Record observed failures in the [bug register](BUGS.md) with feature ownership and link them from the [QA checklist](QA_CHECKLIST.md) evidence. The former local artifact-cleanup ownership issue is recorded as closed under BUG-002.

@@ -47,6 +47,7 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --all-features
 node --test apps/desktop/tests/viewer-player.test.mjs
 node --test scripts/probe-cleanup.test.mjs
 python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
+python3 -B -m unittest discover -s scripts -p test_distribution.py
 ```
 
 The Ubuntu/macOS CI matrix runs root Rust/Node checks, plus `sh scripts/test-macos-capture.sh` on macOS. The separate [Debian container job](DEBIAN_CI.md) checks both workspaces, links the Tauri application and runs a real WebKitGTK startup/IPC/window-restoration smoke in Xvfb. It does not package Tauri or run native media/browser playback probes. Native extraction and codec tests use synthetic sample buffers/frames, not actual screen recording.
@@ -165,6 +166,7 @@ No managed STUN/TURN service or credentials flow is bundled. See [networking](NE
 - [ ] Verify generated icons and successful macOS `.app`/`.dmg` build.
 - [ ] Install/launch the bundle and rerun permission, capture/playback, audio, preferences, and stop/close checks.
 - [ ] Complete signing/notarization and validate the distribution/install path.
-- [ ] Configure and validate Linux bundle targets after platform implementation.
+- [ ] Validate the configured Debian package on each declared Debian/Ubuntu version; record architecture, dependencies, installation, launch and removal separately from media acceptance.
+- [ ] Run the [installer matrix](DISTRIBUTION.md), verify downloaded checksums/commit/architecture and draft-only behavior for an existing annotated release tag.
 
 Existing configuration/scripts are completed artifacts. Release build/install/playback/signing checks remain outstanding.

@@ -94,6 +94,7 @@ The current version is `0.1.0`, an untagged development baseline. [TODO](todo.md
 - [Architecture](docs/ARCHITECTURE.md): components and data flow.
 - [Desktop UI](docs/GUI_TAURI.md): current shell and backend responsibilities.
 - [Installation](docs/INSTALLATION.md) and [user guide](docs/USER_GUIDE.md): setup and operation.
+- [Desktop installers](docs/DISTRIBUTION.md): manual GitHub builds, downloads, checksums and draft Releases.
 - [macOS capture](docs/MACOS_CAPTURE.md), [media pipeline](docs/MEDIA_PIPELINE.md), and [viewer playback](docs/VIEWER_PLAYBACK.md): implementation and validation.
 - [Networking](docs/NETWORKING.md): current TCP signaling, ICE configuration, and deployment gaps.
 - [Manual QA](docs/QA_CHECKLIST.md) and [local demo check](docs/DEMO_MANUAL_TEST.md): checks still to perform.

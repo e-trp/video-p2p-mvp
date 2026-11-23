@@ -1,0 +1,162 @@
+name: Desktop installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing QA-approved annotated tag (vX.Y.Z); blank builds artifacts only'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-installers-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test distribution guards
+        run: python3 -B -m unittest discover -s scripts -p test_distribution.py
+      - name: Validate source and optional release tag
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python3 -B scripts/distribution.py validate --tag "$RELEASE_TAG"
+
+  build:
+    needs: prepare
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+            container: ''
+          - platform: macos-x86_64
+            runner: macos-15-intel
+            container: ''
+          - platform: linux-amd64
+            runner: ubuntu-24.04
+            container: rust:1-bookworm
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Debian build dependencies
+        if: matrix.platform == 'linux-amd64'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            cmake pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libssl-dev python3 wmctrl
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Trust the container checkout
+        if: matrix.platform == 'linux-amd64'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Set up Python on macOS
+        if: runner.os == 'macOS'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Set up Rust on macOS
+        if: runner.os == 'macOS'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install CMake on macOS
+        if: runner.os == 'macOS'
+        run: command -v cmake || brew install cmake
+      - name: Install the pinned Tauri CLI
+        run: cargo install tauri-cli --version 2.10.1 --locked
+      - name: Build and inspect the installer
+        env:
+          BUILD_PLATFORM: ${{ matrix.platform }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          CARGO_BUILD_JOBS: '2'
+        run: |
+          mkdir -p artifacts/logs
+          bash scripts/build-distribution.sh "$BUILD_PLATFORM" artifacts/installers 2>&1 | tee artifacts/logs/build.log
+      - name: Save installers and checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.platform }}-${{ needs.prepare.outputs.sha }}
+          path: artifacts/installers/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Clean both Cargo workspaces
+        if: always()
+        run: |
+          mkdir -p artifacts/logs
+          result=0
+          cargo clean > artifacts/logs/cleanup-root.log 2>&1 || result=1
+          cargo clean --manifest-path apps/desktop/src-tauri/Cargo.toml > artifacts/logs/cleanup-desktop.log 2>&1 || result=1
+          exit "$result"
+      - name: Save build and cleanup logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: distribution-logs-${{ matrix.platform }}-${{ needs.prepare.outputs.sha }}
+          path: artifacts/logs/
+          if-no-files-found: error
+          retention-days: 30
+
+  draft-release:
+    if: inputs.release_tag != ''
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*-*${{ needs.prepare.outputs.sha }}
+          path: downloaded
+      - name: Verify packages and create a draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          python3 -B scripts/distribution.py validate --tag "$RELEASE_TAG"
+          mkdir release-assets
+          for platform in macos-arm64 macos-x86_64 linux-amd64; do
+            directory="downloaded/installer-$platform-$SOURCE_SHA"
+            (cd "$directory" && sha256sum --check "SHA256SUMS-$platform.txt")
+            cp "$directory"/* release-assets/
+          done
+          printf 'Source commit: `%s`\n\n' "$SOURCE_SHA" > release-notes.md
+          cat >> release-notes.md <<'NOTES'
+          Development installers for review; this workflow does not certify release QA.
+
+          - macOS: ad-hoc signed, not notarized; Gatekeeper approval is required.
+          - Linux: experimental Debian package. Capture/encoding are not implemented and playback is unvalidated.
+          - Signaling is a separate service and is not included in these desktop installers.
+
+          Verify installation, platform support and the project release QA record before publishing.
+          NOTES
+          gh release create "$RELEASE_TAG" release-assets/* --verify-tag --draft \
+            --title "VideoP2P $RELEASE_TAG" --notes-file release-notes.md

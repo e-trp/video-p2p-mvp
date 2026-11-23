@@ -93,10 +93,11 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 - [x] Native negotiation QA retains the host result before teardown, bounded browser transition evidence and opt-in ICE/DTLS logs; actual playback and controlled-failure checks pass. [BUG-023 diagnostics](docs/qa/BUG-023-negotiation-evidence.md) do not resolve the intermittent LaunchServices connection defect.
 
 - [x] **BASE-DEV-WORKFLOW:** Debian 13 Docker/CI checks both Rust workspaces, JS/Python tests and real Tauri startup/IPC/window restoration. The complete local arm64 run passes; [Debian CI](docs/DEBIAN_CI.md) documents local use and artifacts. This is tooling, not Linux capture/playback acceptance.
+- [x] Hosted amd64 Debian CI acceptance passes on `2da6be6`, including 3/3 GUI shell checks; see [the recorded follow-up](docs/BUGS.md#bug-026-gui-qa-aborts-when-webkit-omits-webrtc). Linux media/distribution milestones remain incomplete.
 
 ## PARTIALLY COMPLETED — INCOMPLETE
 
-- [ ] Hosted amd64 acceptance of the Debian GitHub job remains unrun until the CI changes are pushed. Local arm64 verification is recorded in [Debian task QA](docs/qa/debian-0.1.0-0e5967e.md); Linux media/distribution milestones remain incomplete.
+- [ ] **M7-F1:** Manual macOS arm64/Intel and Debian amd64 installer workflow, checksum/provenance retention and optional existing-tag draft Release are implemented. Hosted matrix execution and package installation/media acceptance remain open; see [distribution](docs/DISTRIBUTION.md) and [task QA](docs/qa/distribution-0.1.0-2da6be6.md). This user-requested packaging slice does not complete M7 or advance the feature counter; current bugs remain unresolved.
 
 | Outcome | Existing implementation | Required completion |
 | --- | --- | --- |
@@ -105,7 +106,7 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 | Production GUI | Source/session/media controls and diagnostics | Media settings (M1), invite UX (M5), and platform QA |
 | Backpressure/weak-network handling | Bounded queues, latest-only diagnostics, write timeout, keyframe recovery | Network-aware pacing/drop policy and adaptive bitrate (M2) |
 | NAT traversal | Custom ICE configuration and direct/relay hints | Real STUN/TURN/NAT tests, services, and managed credentials (M6) |
-| Packaging/release | macOS bundle configuration, icons, and build scripts | Verified installation/startup, signing/notarization, and Linux bundles (M7) |
+| Packaging/release | macOS and Debian bundle configuration, manual installer workflow and optional draft Release | Hosted build acceptance, verified installation/startup/media and Developer ID signing/notarization (M7) |
 
 ## NOT DONE
 
