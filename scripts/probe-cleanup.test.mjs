@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { removeProbeScratch, stopProbeChild } from "./probe-cleanup.mjs";
+import { probeErrorDetails, saveProbeFailure } from "./probe-diagnostics.mjs";
 
 async function scratch(t) {
   const path = await mkdtemp(join(tmpdir(), "video-p2p-cleanup-test-"));
@@ -113,4 +114,53 @@ test("graceful exit needs no signal and failed spawn owns nothing", posix, async
   const failed = spawn(`/missing-probe-${process.pid}`);
   await once(failed, "error");
   await stopProbeChild(failed, { processGroup: true });
+});
+
+test("signal permission failures retain the target, operation and original error", posix, async (t) => {
+  const child = fixture(t, "setInterval(() => {}, 1000); process.send('ready');");
+  await once(child, "message");
+  const denied = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+  for (const signal of ["SIGTERM", 0]) {
+    const observed = signal === 0 ? { pid: child.pid, exitCode: 0, signalCode: null } : child;
+    await assert.rejects(stopProbeChild(observed, {
+      processGroup: true,
+      sendSignal: (target, operation) => {
+        assert.equal(target, -child.pid);
+        assert.equal(operation, signal);
+        throw denied;
+      },
+    }), (error) => {
+      assert.equal(error.cause, denied);
+      assert.equal(error.details.pid, child.pid);
+      assert.equal(error.details.targetPid, -child.pid);
+      assert.equal(error.details.signal, signal);
+      assert.match(error.message, /EPERM/);
+      // Process inspection can itself be sandbox-restricted, but must be explicit.
+      assert.ok(error.details.processes?.some((entry) => entry.pid === child.pid) || error.details.error);
+      return true;
+    });
+  }
+  assert.equal(child.exitCode, null, "a permission error must not be mistaken for successful cleanup");
+});
+
+test("failed probe evidence preserves playback and cleanup errors without removing scratch", async (t) => {
+  const path = await scratch(t);
+  await writeFile(join(path, "profile-evidence"), "retained");
+  const playback = new Error("decoded audio is silent");
+  const denied = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+  const cleanup = new Error("Probe signal SIGTERM failed", { cause: denied });
+  cleanup.details = { pid: 123, signal: "SIGTERM" };
+  const errors = probeErrorDetails(new AggregateError([playback, cleanup], "probe failed"));
+  const saved = await saveProbeFailure(path, { errors });
+  assert.equal(saved.error, undefined);
+  const report = JSON.parse(await readFile(saved.path, "utf8"));
+  assert.equal(report.errors.errors[0].message, playback.message);
+  assert.equal(report.errors.errors[1].cause.code, "EPERM");
+  assert.deepEqual(report.errors.errors[1].details, cleanup.details);
+  assert.equal(await readFile(join(path, "profile-evidence"), "utf8"), "retained");
+  const failedWrite = await saveProbeFailure(path, { errors }, {
+    write: async () => { throw Object.assign(new Error("disk full"), { code: "ENOSPC" }); },
+  });
+  assert.equal(failedWrite.error.code, "ENOSPC");
+  assert.deepEqual(JSON.parse(await readFile(saved.path, "utf8")), report);
 });

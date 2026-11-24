@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { probeProcessSnapshot } from "./probe-diagnostics.mjs";
 
 async function waitFor(predicate, timeoutMs) {
   const deadline = performance.now() + timeoutMs;
@@ -14,19 +15,30 @@ async function waitFor(predicate, timeoutMs) {
 // Signal that private group so browser helpers cannot outlive their launcher.
 export async function stopProbeChild(child, {
   processGroup = false, graceMs = 0, terminateMs = 3000, killMs = 3000,
+  sendSignal = process.kill.bind(process),
 } = {}) {
   if (!child.pid) return; // A failed spawn owns no process.
   const exited = () => child.exitCode !== null || child.signalCode !== null;
+  function signalFailure(error, signal) {
+    const targetPid = processGroup ? -child.pid : child.pid;
+    const failure = new Error(`Probe signal ${signal} to ${targetPid} failed: ${error.message}`, { cause: error });
+    failure.details = {
+      pid: child.pid, targetPid, processGroup, signal,
+      exitCode: child.exitCode, signalCode: child.signalCode,
+      ...probeProcessSnapshot([child.pid]),
+    };
+    return failure;
+  }
   function groupAlive() {
-    try { process.kill(-child.pid, 0); return true; }
-    catch (error) { if (error.code === "ESRCH") return false; throw error; }
+    try { sendSignal(-child.pid, 0); return true; }
+    catch (error) { if (error.code === "ESRCH") return false; throw signalFailure(error, 0); }
   }
   const stopped = () => exited() && (!processGroup || !groupAlive());
   function signal(name) {
     try {
-      if (processGroup) process.kill(-child.pid, name);
+      if (processGroup) sendSignal(-child.pid, name);
       else if (!exited()) child.kill(name);
-    } catch (error) { if (error.code !== "ESRCH") throw error; }
+    } catch (error) { if (error.code !== "ESRCH") throw signalFailure(error, name); }
   }
   if (await waitFor(stopped, graceMs)) return;
   signal("SIGTERM");

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { removeProbeScratch, stopProbeChild } from "./probe-cleanup.mjs";
+import { probeEnvironmentSnapshot, probeErrorDetails, probeProcessSnapshot, saveProbeFailure } from "./probe-diagnostics.mjs";
 
 if (process.platform !== "darwin") throw new Error("The synthetic VideoToolbox host requires macOS");
 const root = resolve(import.meta.dirname, "..");
@@ -31,6 +32,8 @@ let result;
 let browser;
 let browserSocket;
 let closeBrowser;
+let playbackError;
+const initialEnvironment = probeEnvironmentSnapshot();
 function child(program, args, options = {}) {
   const process = spawn(program, args, { cwd: root, stdio: ["pipe", "pipe", "pipe"], detached: true, ...options });
   children.push(process);
@@ -271,9 +274,9 @@ try {
   }
   console.log(`${chromeMode ? "Chrome" : "WKWebView"} playback passed: ${result.width}x${result.height}, ${result.backend.video_frames} decoded frames, ${result.backend.audio_samples} audio samples; stop released media.${recoveryMode ? " Browser RTCP keyframe recovery verified." : ""}${signalingDisconnectMode ? " Signaling EOF detected while video/audio continued on the same peer." : ""}`);
 } catch (error) {
+  playbackError = error;
   console.error(JSON.stringify({ browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, browserStartupDelayMs,
     hostExitCode: host?.exitCode ?? null, hostSignal: host?.signalCode ?? null, result, logs }, null, 2));
-  throw error;
 } finally {
   const cleanupErrors = [];
   try { closeBrowser?.(); } catch (error) { cleanupErrors.push(error); }
@@ -288,10 +291,26 @@ try {
   const outcomes = await stopped;
   browserSocket?.close();
   for (const outcome of outcomes) if (outcome.status === "rejected") cleanupErrors.push(outcome.reason);
-  // Preserve the profile if a writer could still be alive.
-  if (outcomes.every((outcome) => outcome.status === "fulfilled")) {
+  // Preserve failed playback evidence as well as profiles with possible writers.
+  if (!playbackError && cleanupErrors.length === 0) {
     try { await removeProbeScratch(scratch); } catch (error) { cleanupErrors.push(error); }
   }
-  if (cleanupErrors.length) throw new AggregateError(cleanupErrors, `Probe cleanup failed; scratch: ${scratch}`);
+  if (playbackError || cleanupErrors.length) {
+    const report = {
+      browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, browserStartupDelayMs,
+      initialEnvironment, failureEnvironment: probeEnvironmentSnapshot(),
+      children: children.map((child) => ({
+        pid: child.pid ?? null, executable: child.spawnfile, exitCode: child.exitCode, signalCode: child.signalCode,
+      })),
+      ...probeProcessSnapshot(children.flatMap((child) => child.pid ? [child.pid] : [])),
+      playbackError: probeErrorDetails(playbackError), cleanupErrors: cleanupErrors.map(probeErrorDetails),
+      result, hostReport, logs,
+    };
+    const saved = await saveProbeFailure(scratch, report);
+    console.error(`Probe failure evidence: ${saved.path}`);
+    if (saved.error) console.error("Could not save probe evidence:", JSON.stringify({ error: saved.error, report }));
+    if (!cleanupErrors.length) throw playbackError;
+    throw new AggregateError([...(playbackError ? [playbackError] : []), ...cleanupErrors], `Probe cleanup failed; scratch: ${scratch}`);
+  }
   console.log("Probe cleanup passed: owned process groups stopped and scratch directory removed.");
 }
