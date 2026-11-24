@@ -458,6 +458,28 @@ fn specification_markdown() -> String {
 
 fn main() {
     let builder = tauri::Builder::default()
+        .setup(|app| {
+            #[cfg(target_os = "linux")]
+            {
+                use tauri::Manager;
+                use webkit2gtk::{SettingsExt, WebViewExt};
+
+                let window = app.get_webview_window("main").ok_or_else(|| {
+                    std::io::Error::other("main WebView is missing during Linux playback setup")
+                })?;
+                window.with_webview(|webview| {
+                    let view = webview.inner();
+                    let settings = view.settings().unwrap_or_default();
+                    // WebRTC must be enabled explicitly; this also enables MediaStream.
+                    // A WebKit build without WebRTC still reports unsupported in the player.
+                    settings.set_enable_webrtc(true);
+                    view.set_settings(&settings);
+                })?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = app;
+            Ok(())
+        })
         .manage(Mutex::new(SessionManager::new()))
         .invoke_handler(|invoke: tauri::ipc::Invoke<tauri::Wry>| {
             #[cfg(feature = "gui-qa")]

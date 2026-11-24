@@ -9,6 +9,7 @@ Required for development:
 - Rust with `cargo` (the desktop crate uses edition 2024).
 - CMake and a C compiler for vendored Opus; no system libopus or FFmpeg binary is required.
 - For Tauri: `cargo tauri` and platform development prerequisites, including the platform WebView.
+- On Linux: WebKitGTK API 4.1, version 2.38 or newer, for explicit WebRTC enablement. Playback additionally requires an engine built with WebRTC and working H.264/Opus support; a recent version number alone is insufficient. See [viewer limitations](VIEWER_PLAYBACK.md#remaining-validation).
 - On macOS: Xcode Command Line Tools/macOS SDK, macOS 12.3+ for capture, 13+ for audio, and Screen Recording access for actual capture.
 - Node 22+ for viewer lifecycle tests and the optional browser probe.
 - Python 3 for icon regeneration; the release helper regenerates icons before building.

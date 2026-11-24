@@ -35,6 +35,8 @@ GitHub uploads these files as `debian-13-checks`, including on test failure. Ima
 
 ## Scope
 
+The initial-render check also reads the production Linux WebView's WebRTC and MediaStream settings and requires both enabled. Its separate `webRtcAvailable` value records JavaScript API availability; an engine built without WebRTC can accept the settings while still lacking the API. This regression verifies application configuration, not media support or Mac-to-Debian playback; see [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer).
+
 This checks the Linux build and desktop shell under a virtual X11 display. It does not establish Linux media capture, H.264 encoding, decoded remote playback, Wayland/portal permissions, physical audio/GPU behavior, Debian package installation or signed distribution. Those remain open under M3/M4/M7 and the [QA checklist](QA_CHECKLIST.md). macOS ScreenCaptureKit and native browser probes run on macOS separately.
 
 The image uses the [official Rust](https://github.com/rust-lang/docker-rust) and [Node](https://github.com/nodejs/docker-node) Debian images, with the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). Debian's release family is documented in the [Debian 13 release information](https://www.debian.org/releases/trixie/).

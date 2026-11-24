@@ -183,7 +183,12 @@
       assert(el("spec").textContent.length > 100, "Rust specification command did not load");
       assert(row("session", "Mode") === "idle", "Fresh/restored app did not start idle");
       assert(el("viewer-playback").hidden && el("viewer-sound-btn").disabled, "Idle player controls are active");
-      return { nativeWindow: await invoke("gui_qa_window_state"),
+      const nativeWindow = await invoke("gui_qa_window_state");
+      if (nativeWindow.linux_webrtc_enabled != null) {
+        assert(nativeWindow.linux_webrtc_enabled, "Linux WebView did not enable WebRTC");
+        assert(nativeWindow.linux_media_stream_enabled, "Linux WebView did not enable MediaStream");
+      }
+      return { nativeWindow,
         webRtcAvailable: typeof window.RTCPeerConnection === "function",
         permission: row("capture-catalog", "Permission"), origin: row("capture-catalog", "Origin"),
         sources: el("source-picker").options.length, width: innerWidth, height: innerHeight };

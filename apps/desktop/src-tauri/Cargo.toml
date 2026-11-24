@@ -19,6 +19,9 @@ log = { version = "0.4", optional = true }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+
 [features]
 default = []
 gui-qa = ["dep:log"]

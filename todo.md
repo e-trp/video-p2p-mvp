@@ -95,8 +95,11 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 
 - [x] **BASE-DEV-WORKFLOW:** Debian 13 Docker/CI checks both Rust workspaces, JS/Python tests and real Tauri startup/IPC/window restoration. The complete local arm64 run passes; [Debian CI](docs/DEBIAN_CI.md) documents local use and artifacts. This is tooling, not Linux capture/playback acceptance.
 - [x] Hosted amd64 Debian CI acceptance passes on `2da6be6`, including 3/3 GUI shell checks; see [the recorded follow-up](docs/BUGS.md#bug-026-gui-qa-aborts-when-webkit-omits-webrtc). Linux media/distribution milestones remain incomplete.
+- [x] Linux startup explicitly enables WebKitGTK WebRTC; the real Debian GUI regression verifies the native settings, with a controlled failure without enablement. [Verification](docs/qa/BUG-028-linux-webrtc.md) records that the tested engine still lacks `RTCPeerConnection`; this completes the settings repair only, not Linux playback.
 
 ## PARTIALLY COMPLETED — INCOMPLETE
+
+- [ ] Actual Mac-to-Debian playback acceptance requires a WebRTC-capable Linux engine; explicit native settings pass but the tested Debian API remains absent. See [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer); this baseline repair does not complete a new feature.
 
 - [ ] **M7-F1:** Manual macOS arm64/Intel and Debian amd64 installer workflow, checksum/provenance retention and optional existing-tag draft Release are implemented. Hosted matrix execution and package installation/media acceptance remain open; see [distribution](docs/DISTRIBUTION.md) and [task QA](docs/qa/distribution-0.1.0-2da6be6.md). This user-requested packaging slice does not complete M7 or advance the feature counter; current bugs remain unresolved.
 

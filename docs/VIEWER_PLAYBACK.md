@@ -91,6 +91,8 @@ The [native desktop runner](GUI_TAURI.md#native-desktop-playback-qa) separately 
 
 ## Remaining Validation
 
+Linux startup explicitly enables WebKitGTK WebRTC before viewer use; this setting also enables MediaStream. The native API requires WebKitGTK 2.38 or newer. The Debian GUI smoke reads back both settings and records JavaScript `RTCPeerConnection` availability separately. A successful settings check does not prove the engine was built with WebRTC, that H.264/Opus codecs are available, or that remote playback works. See [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer). If the player still reports unsupported, retain the installed WebKitGTK version/build and capability evidence before choosing an engine/package change; reconnecting alone cannot add a missing API.
+
 Broader window/application audio behavior, packaged Tauri capture/playback, sound output devices, multiple monitors, macOS permission/relaunch behavior, and cross-network streaming require [manual QA](QA_CHECKLIST.md#desktop-viewer-playback-and-recovery--manual). Linux playback depends on the installed WebView's WebRTC/H.264/Opus support and has not been validated. Unsupported WebViews show a player error. Browser playout timing is used initially; end-to-end A/V skew, latency/CPU, adaptive bitrate, and sustained weak-network recovery remain open. Dropping the initial keyframe in a local probe does not validate these scenarios.
 
 References: [WebKit WebRTC in WebViews](https://webkit.org/blog/7763/a-closer-look-into-webrtc/) and [the WebRTC specification](https://www.w3.org/TR/webrtc/).

@@ -80,16 +80,44 @@ pub(crate) struct QaState {
 pub(crate) struct WindowState {
     focused: bool,
     visible: bool,
+    linux_webrtc_enabled: Option<bool>,
+    linux_media_stream_enabled: Option<bool>,
 }
 
 #[tauri::command]
-pub(crate) fn gui_qa_window_state(
+pub(crate) async fn gui_qa_window_state(
     window: WebviewWindow,
     _state: State<'_, QaState>,
 ) -> Result<WindowState, String> {
+    #[cfg(target_os = "linux")]
+    let (webrtc, media_stream) = {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+
+        let (sender, mut receiver) = tauri::async_runtime::channel(1);
+        window
+            .with_webview(move |webview| {
+                let result = webview
+                    .inner()
+                    .settings()
+                    .map(|settings| (settings.enables_webrtc(), settings.enables_media_stream()))
+                    .ok_or_else(|| "Linux WebView has no settings".to_owned());
+                let _ = sender.try_send(result);
+            })
+            .map_err(|error| error.to_string())?;
+        let (webrtc, media_stream) = receiver
+            .recv()
+            .await
+            .ok_or_else(|| "Linux WebView settings callback was dropped".to_owned())??;
+        (Some(webrtc), Some(media_stream))
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (webrtc, media_stream) = (None, None);
+
     Ok(WindowState {
         focused: window.is_focused().map_err(|error| error.to_string())?,
         visible: window.is_visible().map_err(|error| error.to_string())?,
+        linux_webrtc_enabled: webrtc,
+        linux_media_stream_enabled: media_stream,
     })
 }
 
