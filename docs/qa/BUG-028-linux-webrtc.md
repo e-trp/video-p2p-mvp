@@ -26,7 +26,7 @@ The isolated container first removes only the production enablement call, builds
 
 The final Debian gate passes both workspace format checks, strict Clippy, all Rust tests and probe example tests, 16 Node tests, 13 Python tests, the linked desktop build and all three real GUI checks. `exit-code.txt` and `regression-exit.txt` are both zero. Both Cargo workspaces are cleaned inside the container. The preliminary incompatible-dependency attempt and its cleanup remain in `debian/`; they are not reported as a pass.
 
-The settings regression proves application configuration. It cannot establish a working receiver in a build that omits WebRTC. The user's Debian architecture/package versions and an actual remote media run remain unverified, and BUG-028 stays blocked on that engine/runtime capability.
+The settings regression proves application configuration. It cannot establish a working receiver in a build that omits WebRTC. The [November 25 installed-app check](BUG-028-debian-installed.md) subsequently identifies the user's amd64 packages and reproduces the unavailable API. Actual remote media remains unverified, and BUG-028 stays blocked on that engine/runtime capability.
 
 ## macOS regression gate
 
