@@ -143,6 +143,54 @@ test("signal permission failures retain the target, operation and original error
   assert.equal(child.exitCode, null, "a permission error must not be mistaken for successful cleanup");
 });
 
+test("a pending child exit is reaped before accepting an absent group after EPERM", posix, async (t) => {
+  const child = fixture(t, "process.send('ready'); process.on('message', () => process.exit(0));");
+  await once(child, "message");
+  child.send("exit");
+  // Keep Node from reaping the child while the OS completes its exit. On macOS
+  // signaling this zombie-only group returns EPERM, not ESRCH.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  assert.equal(child.exitCode, null);
+  const denied = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+  let deniedOnce = false;
+  await stopProbeChild(child, {
+    processGroup: true,
+    sendSignal: (target, operation) => {
+      if (!deniedOnce && operation === "SIGTERM") {
+        deniedOnce = true;
+        // Inject the same error on other POSIX systems for portable coverage.
+        throw denied;
+      }
+      process.kill(target, operation);
+    },
+  });
+  assert.equal(deniedOnce, true);
+  assert.equal(child.exitCode, 0);
+  assert.throws(() => process.kill(-child.pid, 0), { code: "ESRCH" });
+});
+
+test("reaping the leader does not hide signal denial against surviving helpers", posix, async (t) => {
+  const child = fixture(t, "process.send('ready'); process.on('message', () => process.exit(0));");
+  await once(child, "message");
+  child.send("exit");
+  const denied = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+  for (const groupCheck of [() => {}, () => { throw denied; }]) {
+    // Delay the observed exit so both cases exercise the pending-exit path.
+    const observed = { pid: child.pid, exitCode: null, signalCode: null };
+    const reaped = setTimeout(() => { observed.exitCode = 0; }, 25);
+    try {
+      await assert.rejects(stopProbeChild(observed, {
+        processGroup: true,
+        sendSignal: (_target, operation) => {
+          if (operation === 0) return groupCheck();
+          throw denied;
+        },
+      }), (error) => error.cause === denied && error.details.signal === "SIGTERM");
+      assert.equal(observed.exitCode, 0);
+    } finally { clearTimeout(reaped); }
+  }
+});
+
 test("failed probe evidence preserves playback and cleanup errors without removing scratch", async (t) => {
   const path = await scratch(t);
   await writeFile(join(path, "profile-evidence"), "retained");

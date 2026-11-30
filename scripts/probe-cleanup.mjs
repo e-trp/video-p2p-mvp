@@ -14,7 +14,7 @@ async function waitFor(predicate, timeoutMs) {
 // processGroup is only valid for a child spawned with detached: true on POSIX.
 // Signal that private group so browser helpers cannot outlive their launcher.
 export async function stopProbeChild(child, {
-  processGroup = false, graceMs = 0, terminateMs = 3000, killMs = 3000,
+  processGroup = false, graceMs = 0, terminateMs = 3000, killMs = 3000, reapMs = 250,
   sendSignal = process.kill.bind(process),
 } = {}) {
   if (!child.pid) return; // A failed spawn owns no process.
@@ -34,16 +34,28 @@ export async function stopProbeChild(child, {
     catch (error) { if (error.code === "ESRCH") return false; throw signalFailure(error, 0); }
   }
   const stopped = () => exited() && (!processGroup || !groupAlive());
-  function signal(name) {
+  async function signal(name) {
     try {
       if (processGroup) sendSignal(-child.pid, name);
       else if (!exited()) child.kill(name);
-    } catch (error) { if (error.code !== "ESRCH") throw signalFailure(error, name); }
+    } catch (error) {
+      if (error.code === "ESRCH") return;
+      const failure = signalFailure(error, name);
+      // macOS can reject a signal to a zombie-only group before Node processes
+      // the child's exit. Yield for reaping, then require ESRCH for the entire
+      // group: the leader's exit alone says nothing about surviving helpers.
+      if (error.code === "EPERM" && processGroup && !exited()
+          && await waitFor(exited, reapMs)) {
+        try { sendSignal(-child.pid, 0); }
+        catch (checkError) { if (checkError.code === "ESRCH") return; }
+      }
+      throw failure;
+    }
   }
   if (await waitFor(stopped, graceMs)) return;
-  signal("SIGTERM");
+  await signal("SIGTERM");
   if (await waitFor(stopped, terminateMs)) return;
-  signal("SIGKILL");
+  await signal("SIGKILL");
   if (!await waitFor(stopped, killMs)) {
     throw new Error(`Probe process${processGroup ? " group" : ""} ${child.pid} did not stop after SIGKILL`);
   }
