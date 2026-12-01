@@ -100,10 +100,10 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 
 ## PARTIALLY COMPLETED — INCOMPLETE
 
-- [ ] Actual Mac-to-Debian playback acceptance requires a WebRTC-capable Linux engine; explicit native settings pass but the tested Debian API remains absent. See [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer); this baseline repair does not complete a new feature.
+- [ ] Actual Mac-to-Debian playback acceptance requires a WebRTC-capable Linux engine; explicit native settings pass but the tested system Debian API remains absent. The [private-engine recheck](docs/qa/BUG-028-mac-debian-stream.md#november-30-evidence-and-december-1-recheck) receives decoded frames but fails pixel acceptance with zero element dimensions; audio/viewer lifecycle checks remain incomplete. See [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer); this baseline repair does not complete a new feature.
   The [installed and rebuilt Debian amd64 checks](docs/qa/BUG-028-debian-installed.md) reproduce the unavailable API on the user's machine. Current-source builds, both workspace checks, GUI startup and signaling connection pass; playback remains blocked.
 
-- [ ] **M7-F1:** Manual macOS arm64/Intel and Debian amd64 installer workflow, checksum/provenance retention and optional existing-tag draft Release are implemented. Hosted matrix execution and package installation/media acceptance remain open; see [distribution](docs/DISTRIBUTION.md) and [task QA](docs/qa/distribution-0.1.0-2da6be6.md). This user-requested packaging slice does not complete M7 or advance the feature counter; current bugs remain unresolved.
+- [ ] **M7-F1:** Manual macOS arm64/Intel and Debian amd64 installer workflow, checksum/provenance retention and optional existing-tag draft Release are implemented. Mandatory Debian media dependencies and built-package validation are implemented; [dependency QA](docs/qa/BUG-030-debian-dependencies.md) records package-manager verification. Hosted matrix execution and package installation/media acceptance remain open; see [distribution](docs/DISTRIBUTION.md) and [task QA](docs/qa/distribution-0.1.0-2da6be6.md). This user-requested packaging slice does not complete M7 or advance the feature counter; current bugs remain unresolved.
 
 | Outcome | Existing implementation | Required completion |
 | --- | --- | --- |

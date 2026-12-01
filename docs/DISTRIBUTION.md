@@ -43,11 +43,24 @@ sha256sum -c SHA256SUMS-linux-amd64.txt
 
 macOS installers use an ad-hoc signature (`APPLE_SIGNING_IDENTITY=-`) and are **not notarized**. The script checks the application signature, executable architecture and disk image integrity. These checks do not establish installation, Screen Recording permissions or media playback. Gatekeeper can require explicit approval in Privacy & Security. Developer ID signing/notarization remains M7-F2; no Apple credentials are required by this workflow.
 
-The Linux platform override selects `deb` and adds `wmctrl` for the existing X11 source catalog; Tauri adds its platform runtime dependencies. Debian 12 is the build baseline to avoid imposing Debian 13's newer glibc requirement. Debian 12/13 and Ubuntu compatibility still require separate install/launch tests: the filename alone does not guarantee compatibility with every Debian derivative. The workflow checks Debian package architecture and displays package metadata/content; it does not install the package or exercise its GUI.
+The Linux platform override selects `deb` and declares mandatory runtime `Depends`: `wmctrl` for the X11 source catalog, WebKitGTK API 4.1 (>= 2.38), and `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`, and `gstreamer1.0-nice`. These supply playback/audio conversion, RTP, WebRTC/DTLS/SRTP, H.264 decoding and ICE plugins, which are loaded dynamically and cannot be inferred from executable linkage alone. Tauri also adds GTK/WebKit runtime dependencies. Transitive libraries are resolved by APT; build tools and development headers are not application dependencies. Debian 12 is the build baseline to avoid imposing Debian 13's newer glibc requirement. Debian 12/13 and Ubuntu compatibility still require separate install/launch tests: the filename alone does not guarantee compatibility with every Debian derivative. The workflow checks Debian package architecture and the generated archive's mandatory dependency entries, then displays metadata/content. Missing entries, alternative-only dependencies and weakened configured version bounds fail the build. It does not install the package or exercise its GUI.
 
-Linux capture and video encoding are absent, and Linux WebView playback is unvalidated. The tested Debian 13 WebKitGTK environment lacks `RTCPeerConnection`; packaging cannot add this capability. These are experimental desktop-shell packages, not Linux streaming acceptance. There is no Linux ARM package in this initial matrix.
+Linux capture and video encoding are absent, and Linux WebView playback is unvalidated. The tested system Debian 13 WebKitGTK lacks `RTCPeerConnection`. An isolated WebRTC-enabled engine decodes incoming video, but pixel/audio/lifecycle acceptance still fails or is blocked; see [the stream investigation](qa/BUG-028-mac-debian-stream.md). Installing GStreamer dependencies does not enable WebRTC code omitted from the engine. The diagnostic engine is not bundled or installed by this package. These are experimental desktop-shell packages, not Linux streaming acceptance. There is no Linux ARM package in this initial matrix.
 
 Desktop installers do not include a running signaling service. Deploy/run `signaling-server` separately and configure its reachable address as described in [networking](NETWORKING.md).
+
+## Installing a Debian Package
+
+After checking the downloaded artifact and checksum, install from its directory with APT:
+
+```bash
+sudo apt update
+sudo apt install ./VideoP2P_0.1.0_linux-amd64.deb
+```
+
+Use the filename of the downloaded version. APT resolves and installs the declared libraries/plugins, including with `--no-install-recommends`; unavailable dependencies make installation fail. `dpkg -i` alone does not download dependencies. An offline installation needs the complete dependency set available locally. No maintainer script runs a nested package manager or replaces system WebKit.
+
+This completes runtime dependency installation, not streaming capability certification. On the tested Debian 13 engine, BUG-028 remains open even with all dependencies installed. See [dependency verification](qa/BUG-030-debian-dependencies.md) for the actual package and APT checks.
 
 ## Draft GitHub Release
 

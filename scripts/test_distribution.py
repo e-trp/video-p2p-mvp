@@ -11,6 +11,20 @@ import distribution
 
 
 class DistributionTests(unittest.TestCase):
+    def test_debian_runtime_dependencies_must_be_unconditional_and_versioned(self):
+        required = ["libwebkit2gtk-4.1-0 (>= 2.38)", "gstreamer1.0-nice"]
+        valid = "libgtk-3-0 (>= 3.24), libwebkit2gtk-4.1-0 (>= 2.38), gstreamer1.0-nice"
+        distribution.validate_debian_dependencies(valid, required)
+        distribution.validate_debian_dependencies(valid.replace("libgtk-3-0", "libgtk-3-0t64"), required)
+        distribution.validate_debian_dependencies(valid.replace(">= 2.38", ">=2.38"), required)
+        for invalid in (valid.replace(", gstreamer1.0-nice", ""),
+                        valid.replace("gstreamer1.0-nice", "gstreamer1.0-nice | unrelated"),
+                        valid.replace(" (>= 2.38)", ""),
+                        valid.replace(">= 2.38", ">= 2.36"),
+                        valid.replace("libgtk-3-0 (>= 3.24), ", "")):
+            with self.subTest(depends=invalid), self.assertRaisesRegex(ValueError, "Depends"):
+                distribution.validate_debian_dependencies(invalid, required)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

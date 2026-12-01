@@ -14,7 +14,7 @@ Required for development:
 - Node 22+ for viewer lifecycle tests and the optional browser probe.
 - Python 3 for icon regeneration; the release helper regenerates icons before building.
 
-The repository does not install these dependencies. Check your tools before building:
+Source builds require installing development prerequisites separately. The Debian installer declares runtime libraries and GStreamer plugins as mandatory dependencies; install it with `sudo apt install ./VideoP2P_0.1.0_linux-amd64.deb` (using the downloaded filename), so APT resolves them. See [Debian installation and engine limitations](DISTRIBUTION.md#installing-a-debian-package). Check your tools before building:
 
 ```bash
 cargo --version

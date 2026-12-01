@@ -166,7 +166,7 @@ No managed STUN/TURN service or credentials flow is bundled. See [networking](NE
 - [ ] Verify generated icons and successful macOS `.app`/`.dmg` build.
 - [ ] Install/launch the bundle and rerun permission, capture/playback, audio, preferences, and stop/close checks.
 - [ ] Complete signing/notarization and validate the distribution/install path.
-- [ ] Validate the configured Debian package on each declared Debian/Ubuntu version; record architecture, dependencies, installation, launch and removal separately from media acceptance.
+- [ ] Validate the configured Debian package on each declared Debian/Ubuntu version; record architecture, dependencies, installation, launch and removal separately from media acceptance. Inspect the built archive with `python3 -B scripts/distribution.py inspect-deb PACKAGE.deb`, verify APT installs media plugins with `--no-install-recommends` on a clean environment, and verify WebRTC API availability separately from package resolution. See [dependency QA](qa/BUG-030-debian-dependencies.md).
 - [ ] Run the [installer matrix](DISTRIBUTION.md), verify downloaded checksums/commit/architecture and draft-only behavior for an existing annotated release tag.
 
 Existing configuration/scripts are completed artifacts. Release build/install/playback/signing checks remain outstanding.

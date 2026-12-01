@@ -33,6 +33,7 @@ else
   package=("$bundle_dir"/deb/*.deb)
   [[ "${#package[@]}" == 1 && -s "${package[0]}" ]]
   [[ "$(dpkg-deb --field "${package[0]}" Architecture)" == amd64 ]]
+  python3 -B scripts/distribution.py inspect-deb "${package[0]}"
   dpkg-deb --info "${package[0]}"
   dpkg-deb --contents "${package[0]}"
 fi

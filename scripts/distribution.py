@@ -18,6 +18,33 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
+def validate_debian_dependencies(depends, required):
+    """Require unconditional Depends entries, including configured version bounds.
+
+    Tauri adds GTK/WebKit itself. Media plugins are loaded dynamically, so linker
+    inspection alone cannot establish that the package manager will install them.
+    An alternative or a weaker version relation cannot satisfy this check.
+    """
+    normalize = lambda entry: re.sub(r"\s+", "", entry)
+    entries = {normalize(entry) for entry in depends.split(",")}
+    missing = [entry for entry in required if normalize(entry) not in entries]
+    gtk = any(re.fullmatch(r"libgtk-3-0(?:t64)?(?:\([^()]+\))?", entry)
+              for entry in entries)
+    if not gtk:
+        missing.append("libgtk-3-0 (or libgtk-3-0t64)")
+    if missing:
+        raise ValueError("Debian package is missing mandatory Depends: " + ", ".join(missing))
+
+
+def inspect_debian(root, package):
+    """Check the built archive, not just the input Tauri configuration."""
+    config = json.loads((root / "apps/desktop/src-tauri/tauri.linux.conf.json").read_text())
+    depends = subprocess.check_output(
+        ["dpkg-deb", "--field", str(package), "Depends"], text=True).strip()
+    validate_debian_dependencies(depends, config["bundle"]["linux"]["deb"]["depends"])
+    print(f"Verified mandatory Debian dependencies: {depends}")
+
+
 def validate(root, tag=""):
     """Reject mismatched versions or tags; an absent tag means a development build."""
     config = json.loads((root / "apps/desktop/src-tauri/tauri.conf.json").read_text())
@@ -94,6 +121,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("validate")
     check.add_argument("--tag", default="")
+    debian = commands.add_parser("inspect-deb")
+    debian.add_argument("package", type=Path)
     gather = commands.add_parser("collect")
     gather.add_argument("--bundle-dir", type=Path, required=True)
     gather.add_argument("--output", type=Path, required=True)
@@ -105,6 +134,8 @@ def main():
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 output.write(f"sha={metadata['commit']}\nversion={metadata['version']}\n")
+    elif args.command == "inspect-deb":
+        inspect_debian(args.root, args.package)
     else:
         collect(args.root, args.bundle_dir, args.output, args.platform)
 
