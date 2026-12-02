@@ -3,3 +3,4 @@
 /apps/desktop/src-tauri/gen
 .DS_Store
 /artifacts
+__pycache__
