@@ -28,8 +28,6 @@ QA record fields: version/milestone, tested commit and any uncommitted version d
 
 There are currently no passing full-project release QA records. The `0.1.0` baseline remains untagged and required manual checks remain open.
 
-The [2026-10-11 Tauri GUI run](qa/tauri-gui-0.1.0-74a8e37.md) exercises real desktop windows/IPC and records each checklist section. It found and verified fixes for three GUI defects, but desktop playback fails under BUG-008 and OS/device/network checks remain blocked. This is a failed GUI validation run, not a passing release checkpoint. Programmatic DOM actions are recorded separately from manual/system interactions.
-
 The [2026-10-12 follow-up](qa/gui-client-0.1.0-6bd1a31.md) verifies the ICE and foreground-fixture fixes with all 32 checks passing in debug and in two full bundled runs. Synthetic desktop video/audio now decodes. Actual Screen Recording/device/network/distribution scenarios remain open, so this is still not a passing full-project release checkpoint.
 
 ## Automated Checks
@@ -50,11 +48,13 @@ python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 python3 -B -m unittest discover -s scripts -p test_distribution.py
 ```
 
-Both Rust lockfiles are tracked; Debian and distribution builds must use them without regeneration. See [the dependency-resolution regression](qa/BUG-031-tauri-lockfile.md).
+Both Rust lockfiles are tracked; Debian and distribution builds must use them without regeneration. See [the dependency-resolution regression](BUGS.md#bug-031-debian-ci-resolves-incompatible-tauri-macros).
 
 The Ubuntu/macOS CI matrix runs root Rust/Node checks, plus `sh scripts/test-macos-capture.sh` on macOS. The separate [Debian container job](DEBIAN_CI.md) checks both workspaces, links the Tauri application and runs a real WebKitGTK startup/IPC/window-restoration smoke in Xvfb. It does not package Tauri or run native media/browser playback probes. Native extraction and codec tests use synthetic sample buffers/frames, not actual screen recording.
 
-The [BUG-010 record](qa/BUG-010-late-viewer-ordering.md) investigates Ubuntu CI's late-join assertion race and records controlled failing-before/passing-after local verification. The 2026-10-29 follow-up confirms successful hosted Ubuntu and macOS jobs on a published descendant containing the unchanged fixing implementation; BUG-010 is closed. Other release scenarios remain separate.
+Closed defects and their verification are summarized in [the bug register](BUGS.md#closed-issues). Keep detailed QA reports for unresolved investigations and incomplete acceptance; superseded reports remain accessible in Git history.
+
+December 2 maintenance verification: all 20 macOS mandatory/supplemental commands pass, including both workspaces and four browser modes; Debian locked checks and 3/3 GUI checks pass. Logs are retained under `/private/tmp/video-p2p-ci-46609207849/` and `artifacts/bug031-debian-20261202/`. Both local and container workspaces are cleaned. Documentation checks pass for 250 local links/anchors, 59 shell blocks and the tracked-text language scan. QA compaction preserves open investigations; this is not a full-project release checkpoint.
 
 For synthetic decoded playback/recovery in WKWebView and Chromium, follow [viewer verification](VIEWER_PLAYBACK.md#verification). These probes verify pixels, Opus PCM, RTCP recovery, and cleanup; they do not establish actual capture, audible devices, user gestures, or cross-network behavior.
 
@@ -71,9 +71,7 @@ Clean removes built binaries, so run it after playback probes. Rebuild before an
 
 The [native desktop playback record](qa/native-desktop-playback-0.1.0-c0d19af.md) verifies actual ScreenCaptureKit fixture pixels/PCM through two local Tauri clients, audio opt-out, programmatic mute controls and Stop cleanup. This focused run leaves physical output, trusted gestures, permission transitions and broader source/device scenarios open.
 
-The [BUG-015 record](qa/BUG-015-catalog-refresh.md) verifies failed-refresh state retention. The [2026-11-03 bundle comparison](qa/native-lifecycle-2026-11-03.md) additionally passes actual switch/restore/closure with pixels/PCM on the same viewer peer, and verifies the permission-required UI path before the user's grant. The [BUG-016 catalog repair](qa/BUG-016-catalog-isolation.md) verifies shared-path standalone restart. Intermittent initial LaunchServices negotiation (BUG-023), explicit denial/regrant transitions and wider source/device coverage remain open. [BUG-022](qa/BUG-022-native-window-visibility.md) tracks the native QA visibility repair.
-
-The [BUG-017 record](qa/BUG-017-command-dispatch.md) separates controlled native-window responsiveness during session-lock contention from actual source replacement. The contention regression passes after blocking-pool dispatch; the follow-up native lifecycle run still fails under BUG-016.
+The [BUG-015 closure](BUGS.md#bug-015-transient-catalog-failure-replaces-the-selected-source) verifies failed-refresh state retention. The [2026-11-03 bundle comparison](qa/native-lifecycle-2026-11-03.md) additionally passes actual switch/restore/closure with pixels/PCM on the same viewer peer, and verifies the permission-required UI path before the user's grant. The [BUG-016 closure](BUGS.md#bug-016-native-capture-fails-when-starting-a-replacement-source) verifies shared-path standalone restart. Intermittent initial LaunchServices negotiation (BUG-023), explicit denial/regrant transitions and wider source/device coverage remain open. [BUG-022 closure](BUGS.md#bug-022-native-lifecycle-qa-cannot-restore-hidden-windows) tracks the native QA visibility repair.
 
 ## Backend Negotiation Smoke Test
 
@@ -168,7 +166,7 @@ No managed STUN/TURN service or credentials flow is bundled. See [networking](NE
 - [ ] Verify generated icons and successful macOS `.app`/`.dmg` build.
 - [ ] Install/launch the bundle and rerun permission, capture/playback, audio, preferences, and stop/close checks.
 - [ ] Complete signing/notarization and validate the distribution/install path.
-- [ ] Validate the configured Debian package on each declared Debian/Ubuntu version; record architecture, dependencies, installation, launch and removal separately from media acceptance. Inspect the built archive with `python3 -B scripts/distribution.py inspect-deb PACKAGE.deb`, verify APT installs media plugins with `--no-install-recommends` on a clean environment, and verify WebRTC API availability separately from package resolution. See [dependency QA](qa/BUG-030-debian-dependencies.md).
+- [ ] Validate the configured Debian package on each declared Debian/Ubuntu version; record architecture, dependencies, installation, launch and removal separately from media acceptance. Inspect the built archive with `python3 -B scripts/distribution.py inspect-deb PACKAGE.deb`, verify APT installs media plugins with `--no-install-recommends` on a clean environment, and verify WebRTC API availability separately from package resolution. See [BUG-030 closure](BUGS.md#bug-030-debian-package-omits-media-plugin-dependencies).
 - [ ] Run the [installer matrix](DISTRIBUTION.md), verify downloaded checksums/commit/architecture and draft-only behavior for an existing annotated release tag.
 
 Existing configuration/scripts are completed artifacts. Release build/install/playback/signing checks remain outstanding.

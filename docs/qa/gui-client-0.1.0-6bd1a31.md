@@ -13,19 +13,7 @@
 - Accessibility/system screenshot testing remains unavailable from the previous run. Screen Recording and Accessibility prerequisites were requested during this follow-up and no grant was reported. Programmatic DOM actions do not certify trusted gestures or device output.
 - Preferences are isolated under `/private/tmp/video-p2p-gui-fix`; existing user preferences and the pre-existing untracked `.python-version` are preserved.
 
-## Defects, Cause, and Regression Evidence
-
-**BUG-008:** a traced real Tauri failure leaves native ICE checking while browser ICE reports connected and DTLS receives no response. The host first learns the browser's LAN peer-reflexive address; later same-machine mDNS resolution introduces loopback. Nomination replies arrive from loopback instead of the earlier pair's remote address and fail the required source/destination check. This also explains intermittent standalone WKWebView failures; it is not confined to Tauri.
-
-The final native configuration disables remote mDNS queries. Browser answerers check the native numeric candidates, and the native host learns their authenticated peer-reflexive address. Numeric interface candidates, ICE credentials, STUN response validation, and DTLS remain intact. No SDP rewriting, candidate filtering, vendored library, dependency, or media-over-IPC change is introduced. This follows the current native-offerer/browser-answerer architecture; remote NAT/STUN/TURN acceptance is still open.
-
-The portable `browser_mdns_answer_connects_through_authenticated_peer_reflexive_checks` regression replaces every signaled viewer candidate address with a `.local` name, exchanges real offer/answer and numeric host candidates, requires an exercised browser-style candidate and a connected native host, then closes both peers. All final browser and desktop checks pass after this configuration change.
-
-A provisional loopback-only gathering change passed one desktop viewer run but still failed a standalone WKWebView repeat with zero dimensions/frames/samples. That implementation and its temporary test are discarded. Temporary ICE logging and its development dependency are also removed. Successful retries do not erase the original failures.
-
-**BUG-009:** a directly launched inactive QA bundle again stalls, this time after three checks. A main-thread sample shows an idle event loop rather than a blocked native/backend operation. Activating VideoP2P with `osascript -e 'tell application id "dev.videop2p.desktop" to activate'` permits all 22 controls checks to complete. The QA plugin now focuses its own window before injecting the driver; the driver waits for native focus/visibility. Debug and two full bundled runs subsequently pass without external activation. This is a fixture foreground lifecycle repair; a production preference deadlock is not established. The commands/plugin remain opt-in under `gui-qa` and are absent from the ordinary bundle.
-
-**BUG-005:** the earlier fixing commit `d53e11e14f499bfd76b739c6bea5f7484c5129c2` already supplies the explicit snake_case IPC contract and useful rejection text. The previously blocked decoded desktop/Stop acceptance now passes alongside configuration, invalid-input, source, interval, restart, and role checks.
+Closed defect summaries: [BUG-005](../BUGS.md#bug-005-desktop-command-arguments-do-not-match-tauri-ipc), [BUG-008](../BUGS.md#bug-008-tauri-viewer-stays-connecting-without-decoded-media), and [BUG-009](../BUGS.md#bug-009-packaged-gui-run-stalls-during-refresh-preference-checks). Detailed investigation and normalized JSON are retained in Git history before the QA archive compaction. This report retains the broader acceptance results and outstanding scope.
 
 ## Real GUI Runs
 
@@ -96,7 +84,7 @@ All commands below run on the final code/configuration. Record-only edits do not
 | Section | Result/scope |
 | --- | --- |
 | Automated checks | PASS for both Rust workspaces, JS lifecycle, native extraction, all six browser modes, and actual GUI runs |
-| Backend negotiation smoke | Real native offer/answer/ICE/connection regression and GUI synthetic host negotiation PASS; standalone CLI smoke NOT RUN again (previous result retained in the original record) |
+| Backend negotiation smoke | Real native offer/answer/ICE/connection regression and GUI synthetic host negotiation PASS; standalone CLI smoke NOT RUN again (previous result retained in Git history) |
 | Desktop session/source controls | Programmatic production DOM/IPC/fallback, role, drafts, Stop/Reset, preferences and layout PASS; real source selection/rebinding during capture BLOCKED |
 | macOS actual capture/publication | Required/blocked permission path PASS; grant/relaunch, real window/application/display, changing/closing sources, audio filtering, multiple monitors, worker recording-indicator cleanup BLOCKED by Screen Recording and source/device prerequisites |
 | Desktop viewer playback/recovery | Synthetic decoding, pixel/progress, muted/sound state, pause/resume, Stop/Reset/generation, RTCP recovery and signaling EOF PASS; actual moving source/audio, trusted sound/fullscreen gestures, hardware audibility, actual-source decoder recovery, outages/congestion and rebuilt-peer media reconnect BLOCKED |
@@ -110,7 +98,7 @@ Future milestone capabilities are not counted as completed features. Current bas
 
 ## Saved Evidence and Bundles
 
-The [normalized JSON](gui-client-0.1.0-6bd1a31-results.json) retains all 96 final GUI outcomes and selected observed details, final browser results, and failing-before evidence. Full logs/snapshots remain machine-local:
+Historical logs/snapshots and bundles were saved at the following machine-local locations; their continued availability is not assumed:
 
 | Directory under `/private/tmp/video-p2p-gui-fix` | Evidence |
 | --- | --- |
@@ -129,4 +117,4 @@ README, TODO, bug register, GUI/user/viewer/networking guides and QA checklist r
 
 Documentation verification passes: 164 relative links/anchors, 42 shell blocks, no Cyrillic authored prose across tracked/new text (including hidden configuration), and normalized JSON totals of 32 PASS per final run. `git diff --check` passes; the complete source/documentation diff and new evidence are reviewed.
 
-All verification processes have finished; no owned desktop/server/probe process remains. After saving evidence/bundles and completing every compile/test/probe step, `cargo clean` removes 12,835 files / 2.9 GiB and `cargo clean --manifest-path apps/desktop/src-tauri/Cargo.toml` removes 17,659 files / 4.9 GiB. Both commands exit 0, both target directories are absent, and saved bundles remain available. User preferences, source/lockfiles and download caches are preserved. The original [failed GUI record](tauri-gui-0.1.0-74a8e37.md) remains unchanged.
+All verification processes have finished; no owned desktop/server/probe process remains. After saving evidence/bundles and completing every compile/test/probe step, `cargo clean` removes 12,835 files / 2.9 GiB and `cargo clean --manifest-path apps/desktop/src-tauri/Cargo.toml` removes 17,659 files / 4.9 GiB. Both commands exit 0, both target directories are absent, and saved bundles remain available. User preferences, source/lockfiles and download caches are preserved. Superseded defect reports remain in Git history.

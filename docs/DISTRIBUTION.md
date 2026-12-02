@@ -60,7 +60,7 @@ sudo apt install ./VideoP2P_0.1.0_linux-amd64.deb
 
 Use the filename of the downloaded version. APT resolves and installs the declared libraries/plugins, including with `--no-install-recommends`; unavailable dependencies make installation fail. `dpkg -i` alone does not download dependencies. An offline installation needs the complete dependency set available locally. No maintainer script runs a nested package manager or replaces system WebKit.
 
-This completes runtime dependency installation, not streaming capability certification. On the tested Debian 13 engine, BUG-028 remains open even with all dependencies installed. See [dependency verification](qa/BUG-030-debian-dependencies.md) for the actual package and APT checks.
+This completes runtime dependency installation, not streaming capability certification. On the tested Debian 13 engine, BUG-028 remains open even with all dependencies installed. See [BUG-030 closure](BUGS.md#bug-030-debian-package-omits-media-plugin-dependencies) for the actual package and APT checks.
 
 ## Draft GitHub Release
 
