@@ -98,6 +98,8 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 - [x] Hosted amd64 Debian CI acceptance passes on `2da6be6`, including 3/3 GUI shell checks; see [the recorded follow-up](docs/BUGS.md#bug-026-gui-qa-aborts-when-webkit-omits-webrtc). Linux media/distribution milestones remain incomplete.
 - [x] Linux startup explicitly enables WebKitGTK WebRTC; the real Debian GUI regression verifies the native settings, with a controlled failure without enablement. [Verification](docs/qa/BUG-028-linux-webrtc.md) records that the tested engine still lacks `RTCPeerConnection`; this completes the settings repair only, not Linux playback.
 
+The [BUG-031 CI repair](docs/qa/BUG-031-tauri-lockfile.md) tracks the desktop dependency lockfile and enforces locked Debian/distribution builds. Local verification and hosted acceptance are recorded separately there; no new feature ID is counted.
+
 ## PARTIALLY COMPLETED — INCOMPLETE
 
 - [ ] Actual Mac-to-Debian playback acceptance requires a WebRTC-capable Linux engine; explicit native settings pass but the tested system Debian API remains absent. The [private-engine recheck](docs/qa/BUG-028-mac-debian-stream.md#november-30-evidence-and-december-1-recheck) receives decoded frames but fails pixel acceptance with zero element dimensions; audio/viewer lifecycle checks remain incomplete. See [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer); this baseline repair does not complete a new feature.

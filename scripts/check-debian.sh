@@ -33,13 +33,14 @@ run environment bash -c 'cat /etc/os-release; uname -m; rustc -Vv; cargo -V; nod
 run format-root cargo fmt --all -- --check
 run format-desktop cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
 run clippy-root cargo clippy --locked --all-targets --all-features -- -D warnings
-run clippy-desktop cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
+run clippy-desktop cargo clippy --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
 run tests-root cargo test --locked --all --all-features
 run tests-playback-probe cargo test --locked -p app-core --example playback_probe --all-features
 run tests-capture-probe cargo test --locked -p capture-macos --example capture_probe --all-features
 run tests-desktop cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-features
 run tests-viewer node --test apps/desktop/tests/viewer-player.test.mjs scripts/probe-cleanup.test.mjs
 run tests-native-runner python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
+run tests-distribution python3 -B -m unittest discover -s scripts -p test_distribution.py
 run build-desktop cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features gui-qa
 run desktop-smoke xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- \
     python3 -B scripts/test-linux-desktop-smoke.py --output /artifacts/desktop-smoke

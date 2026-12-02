@@ -17,6 +17,8 @@ WORKDIR /workspace
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps ./apps
+# Fail at image creation if the application's tracked lockfile is missing from the context.
+COPY apps/desktop/src-tauri/Cargo.lock ./apps/desktop/src-tauri/Cargo.lock
 COPY docs/SPECIFICATION.md ./docs/SPECIFICATION.md
 COPY scripts ./scripts
 CMD ["bash", "scripts/check-debian.sh"]

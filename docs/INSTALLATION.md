@@ -30,7 +30,7 @@ cd video-p2p-mvp
 cargo check --workspace --all-targets --all-features
 ```
 
-The Tauri app is a separate workspace. A root check does not build it:
+The Tauri app is a separate workspace. Both workspaces have committed `Cargo.lock` files; retain them when copying the source and use `--locked` for CI/distribution builds. Dependency updates require reviewing and testing the corresponding lockfile changes. A root check does not build the desktop app:
 
 ```bash
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --all-features

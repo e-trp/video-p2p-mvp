@@ -62,11 +62,12 @@ def validate(root, tag=""):
             raise ValueError(f"Version mismatch in {manifest}")
         packages[package["name"]] = version
     for lock in (root / "Cargo.lock", root / "apps/desktop/src-tauri/Cargo.lock"):
-        if lock.exists():
-            for package in tomllib.loads(lock.read_text())["package"]:
-                if package["name"] in packages and "source" not in package:
-                    if package["version"] != version:
-                        raise ValueError(f"Version mismatch in {lock}: {package['name']}")
+        if not lock.is_file():
+            raise ValueError(f"Both Cargo lockfiles must be present: missing {lock}")
+        for package in tomllib.loads(lock.read_text())["package"]:
+            if package["name"] in packages and "source" not in package:
+                if package["version"] != version:
+                    raise ValueError(f"Version mismatch in {lock}: {package['name']}")
     sha = git(root, "rev-parse", "HEAD")
     if tag:
         if tag != f"v{version}":

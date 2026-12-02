@@ -1,6 +1,5 @@
 .git
 **/target
-apps/desktop/src-tauri/Cargo.lock
 apps/desktop/src-tauri/gen
 **/__pycache__
 **/.DS_Store

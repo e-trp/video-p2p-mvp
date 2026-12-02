@@ -15,11 +15,21 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 
 | Bug | Owning feature | Priority | Status | Kind | Next action |
 | --- | --- | --- | --- | --- | --- |
+| [BUG-031](#bug-031-debian-ci-resolves-incompatible-tauri-macros) | [BASE-DEV-WORKFLOW](../todo.md#ui-preferences-and-tooling) | P1 | FIXED | Dependency resolution/build failure | Complete locked Debian compilation/startup verification |
 | [BUG-028](#bug-028-debian-viewer-cannot-create-a-webrtc-peer) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P1 | INVESTIGATING | Linux viewer capability/setup failure | Investigate zero video dimensions with the private engine; audio/lifecycle acceptance remains open |
 | [BUG-023](#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | INVESTIGATING | Negotiation failure; cause unknown | Reproduce with bounded host evidence retention and ICE/DTLS diagnostics |
 | [BUG-025](#bug-025-macos-browser-gate-intermittently-fails-media-or-process-cleanup) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | INVESTIGATING | Test/environment failure; cleanup race repaired | Investigate remaining Chrome audio/display failures using retained diagnostics |
 | [BUG-027](#bug-027-audio-selection-regression-observes-no-capture-stop) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | OPEN | Test failure; cause unknown | Retain selected/catalog source identities around host preparation and reproduce the missing stop |
 | [BUG-029](#bug-029-mdns-regression-fails-during-peer-teardown) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | OPEN | Transport teardown failure; cause unknown | Reproduce SCTP reset error after the mDNS connection assertion |
+
+### BUG-031: Debian CI Resolves Incompatible Tauri Macros
+
+- **Affected version/components:** untagged `0.1.0`, source `d816b9e`, desktop dependency resolution, Debian CI and packaging; ownership `BASE-DEV-WORKFLOW`.
+- **Priority/status/kind:** P1, FIXED; deterministic compilation failure for the resolved dependency set, not a playback or system-library installation failure.
+- **Evidence/reproduction:** [run 46609207849, Debian job 142509777542](https://github.com/e-trp/video-p2p-mvp/actions/runs/46609207849/job/142509777542) fails desktop Clippy with repeated E0599 references to `crate::Error::UnexpectedMenuKind`. The retained desktop lockfile selects `tauri 2.11.6` and `tauri-macros 2.8.0`. Root Clippy passes; desktop tests/startup never run. Ubuntu/macOS root-only matrix jobs pass. Full logs and both resolved lockfiles are retained under `/private/tmp/video-p2p-ci-46609207849/artifacts/`.
+- **Expected/actual/cause:** CI should use the verified application dependency graph. Instead, the desktop lockfile is ignored by both Git and Docker, so a clean build resolves a different graph from local QA. The newer macro emits an error variant absent from the older Tauri crate. The previously tested local graph uses Tauri 2.10.3 / macros 2.5.5.
+- **Repair/closure criteria:** commit the verified desktop lockfile, include it in the Docker context, require locked compilation from the first desktop command, and reject missing lockfiles in distribution validation. Verify both-workspace gates and real Debian GUI startup; retain the failed hosted evidence and distinguish local verification from a future hosted run. No dependency/API upgrade is needed for this repair.
+- **Fixing commit/verification:** `:/Track desktop dependencies for locked CI builds`, untagged `0.1.0`; missing-lock negative controls, 10 distribution regressions and all macOS mandatory checks pass. The fresh Docker image builds; locked Debian checks/startup remain pending. See [verification](qa/BUG-031-tauri-lockfile.md).
 
 ### BUG-029: mDNS Regression Fails During Peer Teardown
 

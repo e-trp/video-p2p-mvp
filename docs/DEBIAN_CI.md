@@ -24,14 +24,14 @@ The default architecture follows the Docker engine: typically arm64 on Apple Sil
 
 - Format validation and strict Clippy for both Rust workspaces.
 - Root and desktop Rust tests, including root doctests and the playback/capture probe example tests.
-- Node viewer lifecycle/probe-cleanup tests and portable Python native-runner tests.
+- Node viewer lifecycle/probe-cleanup tests and portable Python native-runner/distribution tests.
 - A linked Tauri executable with `gui-qa`, followed by real WebKitGTK startup in Xvfb, D-Bus and Openbox.
 
 The desktop smoke reuses the existing `window-visibility` GUI scenario. Initial-render evidence records `webRtcAvailable`; the QA peer observer is guarded so a WebKitGTK build without WebRTC can still run shell checks. It verifies production IPC, the rendered initial state, restoration of a deliberately hidden window without changing the session, and absence of unhandled frontend errors. A zero exit code without a complete three-check PASS report is a failure. The runner uses isolated preferences, a 90-second application timeout and cleanup of its own process groups. It does not connect to a signaling service or capture user content.
 
 Every command has a log under `/artifacts`, including environment/toolchain/WebKit versions and both resolved Cargo lockfiles. Desktop evidence is under `desktop-smoke/`. The EXIT handler cleans both workspaces on success or failure, saves cleanup logs, and writes `exit-code.txt`; a cleanup failure also fails the run. Do not override `CARGO_TARGET_DIR`, because cleanup is restricted to the container's repository-local targets.
 
-GitHub uploads these files as `debian-13-checks`, including on test failure. Image-build errors appear in the build step and may occur before an artifact directory exists. Root dependencies use the tracked lockfile; the separately ignored desktop lockfile is resolved inside Debian and saved as evidence. Rust stable and Node 22 images stay within the named Debian release; each run records resolved versions rather than claiming identical rolling dependencies forever.
+GitHub uploads these files as `debian-13-checks`, including on test failure. Image-build errors appear in the build step and may occur before an artifact directory exists. Both Rust workspaces use tracked lockfiles. The Docker context includes the desktop lockfile explicitly, and all Clippy/test/build commands use `--locked`, including the first desktop command. A missing or stale lockfile fails the build instead of silently resolving a new dependency set. Update dependencies deliberately with Cargo, review the lockfile diff, and verify both workspaces on macOS and Debian before committing it. Rust stable and Node 22 images stay within the named Debian release; each run records resolved versions rather than claiming identical rolling dependencies forever.
 
 ## Scope
 
@@ -42,3 +42,5 @@ This checks the Linux build and desktop shell under a virtual X11 display. It do
 The image uses the [official Rust](https://github.com/rust-lang/docker-rust) and [Node](https://github.com/nodejs/docker-node) Debian images, with the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). Debian's release family is documented in the [Debian 13 release information](https://www.debian.org/releases/trixie/).
 
 Local outcomes, failed setup attempts and the separate macOS regression gate are recorded in [Debian task QA](qa/debian-0.1.0-0e5967e.md).
+
+The [BUG-031 dependency-resolution record](qa/BUG-031-tauri-lockfile.md) explains why the desktop lockfile is tracked: a fresh hosted build previously combined Tauri 2.11.6 with macros 2.8.0, whose generated menu code referenced a missing error variant. The committed graph preserves the previously tested Tauri 2.10.3 / macros 2.5.5 pair; this is a build reproducibility repair, not a Linux media fix.

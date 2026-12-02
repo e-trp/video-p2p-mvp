@@ -21,7 +21,7 @@ case "$target:$(uname -s):$(uname -m)" in
 esac
 
 python3 -B scripts/distribution.py validate
-./scripts/build-desktop-release.sh --bundles "$bundles"
+./scripts/build-desktop-release.sh --bundles "$bundles" -- --locked
 bundle_dir=apps/desktop/src-tauri/target/release/bundle
 if [[ "$bundle" == dmg ]]; then
   app="$bundle_dir/macos/VideoP2P.app"

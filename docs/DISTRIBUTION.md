@@ -8,7 +8,7 @@ The **Desktop installers** workflow builds development installers on demand:
 | `macos-x86_64` | Native Intel, `macos-15-intel` | `.dmg` |
 | `linux-amd64` | `rust:1-bookworm` on an amd64 runner | `.deb` |
 
-The workflow uses Tauri CLI `2.10.1`. Rust stable and OS packages can change between builds; the resolved Cargo lockfiles, compiler version, source commit and build host are retained. This is a repeatable build procedure, not a claim of bit-for-bit reproducibility. The ignored desktop lockfile is generated for each platform and checked for first-party version consistency.
+The workflow uses Tauri CLI `2.10.1`. Rust stable and OS packages can change between builds; the resolved Cargo lockfiles, compiler version, source commit and build host are retained. This is a repeatable build procedure, not a claim of bit-for-bit reproducibility. Both Rust workspaces have committed lockfiles, checked for first-party version consistency before building. Missing lockfiles fail validation. Installer builds pass `--locked` to Cargo through Tauri so CI uses the reviewed dependency graph on each platform.
 
 ## Build and Download
 
@@ -66,7 +66,7 @@ This completes runtime dependency installation, not streaming capability certifi
 
 The default path never creates a tag or a Release. The optional **release_tag** input prepares a draft for an **existing QA-approved annotated tag**, such as `v0.2.0`, after the [full-project release gate](QA_CHECKLIST.md#full-project-qa-and-version-gate) passes. The current untagged `0.1.0` development baseline has not passed that gate; use artifacts now.
 
-The prepare job resolves the selected source once, checks all first-party manifest/bundle versions and available lockfiles, and rejects a missing, lightweight, mismatched-version or mismatched-commit tag. All three builds check out that exact commit. After all builds and cleanups succeed, a separate job downloads their artifacts, verifies their checksums and creates a **draft** Release with `gh release create --verify-tag --draft`. Only that job has `contents: write`; it uses GitHub's built-in token and needs no personal token. It never publishes automatically or replaces an existing Release/assets. A rerun for an existing Release fails instead of overwriting it; successful build artifacts remain downloadable.
+The prepare job resolves the selected source once, checks all first-party manifest/bundle versions and both required lockfiles, and rejects a missing, lightweight, mismatched-version or mismatched-commit tag. All three builds check out that exact commit. After all builds and cleanups succeed, a separate job downloads their artifacts, verifies their checksums and creates a **draft** Release with `gh release create --verify-tag --draft`. Only that job has `contents: write`; it uses GitHub's built-in token and needs no personal token. It never publishes automatically or replaces an existing Release/assets. A rerun for an existing Release fails instead of overwriting it; successful build artifacts remain downloadable.
 
 Before enabling the tag path, the tagged source must contain this workflow and its scripts. Workflow validation checks tag identity/version; it does not independently certify the human QA record. Follow the repository's tagging policy, inspect all installers and update the draft notes with supported OS versions and the QA record before **Publish release**. Pushing a tag alone does not trigger this manual workflow.
 

@@ -152,6 +152,14 @@ class DistributionTests(unittest.TestCase):
             self.collect()
         self.assertFalse(self.output.exists())
 
+    def test_validation_requires_both_committed_lockfiles_before_building(self):
+        for lock in (self.root / "Cargo.lock", self.desktop / "Cargo.lock"):
+            original = lock.read_bytes()
+            lock.unlink()
+            with self.subTest(lock=lock), self.assertRaisesRegex(ValueError, "lockfiles"):
+                distribution.validate(self.root)
+            lock.write_bytes(original)
+
 
 if __name__ == "__main__":
     unittest.main()
