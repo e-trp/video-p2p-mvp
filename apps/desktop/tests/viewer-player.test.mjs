@@ -116,6 +116,84 @@ test("unsupported playback reports a failure without repeatedly constructing pee
   assert.equal(factories, 1);
 });
 
+for (const kinds of [["video", "audio"], ["audio", "video"]]) {
+  test(`late ${kinds[1]} track is playable without losing ${kinds[0]}`, async (t) => {
+    const video = new Video();
+    const peer = new Peer();
+    const attachedTracks = [];
+    // Model an engine that discovers tracks only when a stream is attached.
+    Object.defineProperty(video, "srcObject", {
+      get() { return this.attachedStream ?? null; },
+      set(stream) { this.attachedStream = stream; attachedTracks.push(stream?.getTracks().slice() ?? []); },
+    });
+    const player = new ViewerPlayer({ video, peerFactory: () => peer, streamFactory: () => new Stream(), pollMs: 5,
+      invoke: async (command) => command === "viewer_poll_signals" ? batch(1) : undefined });
+    t.after(() => player.stop());
+    player.sync(session(1));
+    await until(() => peer.ontrack);
+    assert.equal(video.srcObject, null, "Do not load an empty stream before tracks arrive");
+    const tracks = kinds.map((kind) => ({ id: kind, kind, stopped: false, stop() { this.stopped = true; } }));
+    const ontrack = peer.ontrack;
+    ontrack({ track: tracks[0] });
+    await until(() => video.srcObject?.getTracks().length === 1);
+    assert.deepEqual(attachedTracks.at(-1), [tracks[0]]);
+    ontrack({ track: tracks[1] });
+    await until(() => video.srcObject?.getTracks().length === 2);
+    assert.deepEqual(attachedTracks.at(-1), tracks);
+    const attached = video.srcObject;
+    ontrack({ track: tracks[1] });
+    assert.equal(video.srcObject, attached, "Duplicate track events must not restart playback");
+    assert.ok(tracks.every((track) => !track.stopped));
+    player.stop();
+    assert.ok(tracks.every((track) => track.stopped));
+    ontrack({ track: { id: "stale", kind: "video" } });
+    assert.equal(video.srcObject, null, "Late callbacks must not revive stopped playback");
+  });
+}
+
+test("an aborted play from a replaced stream cannot overwrite current playback", async (t) => {
+  const video = new Video();
+  const peer = new Peer();
+  let abortFirst;
+  let plays = 0;
+  video.play = () => ++plays === 1 ? new Promise((_, reject) => { abortFirst = reject; }) : Promise.resolve();
+  const statuses = [];
+  const player = new ViewerPlayer({ video, peerFactory: () => peer, streamFactory: () => new Stream(), pollMs: 5,
+    onStatus: (status) => statuses.push(status),
+    invoke: async (command) => command === "viewer_poll_signals" ? batch(1) : undefined });
+  t.after(() => player.stop());
+  player.sync(session(1));
+  await until(() => peer.ontrack);
+  peer.ontrack({ track: { id: "video", kind: "video", stop() {} } });
+  await until(() => abortFirst);
+  peer.ontrack({ track: { id: "audio", kind: "audio", stop() {} } });
+  await until(() => statuses.at(-1).state === "playing");
+  abortFirst(new Error("The operation was aborted."));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(statuses.at(-1).state, "playing");
+  assert.equal(statuses.at(-1).error, null);
+});
+
+test("tracks from the same offer are attached together and cannot revive a stopped player", async (t) => {
+  const video = new Video();
+  const peer = new Peer();
+  let plays = 0;
+  video.play = async () => { plays++; };
+  const player = new ViewerPlayer({ video, peerFactory: () => peer, streamFactory: () => new Stream(), pollMs: 5,
+    invoke: async (command) => command === "viewer_poll_signals" ? batch(1) : undefined });
+  t.after(() => player.stop());
+  player.sync(session(1));
+  await until(() => peer.ontrack);
+  for (const kind of ["video", "audio"]) peer.ontrack({ track: { id: kind, kind, stop() {} } });
+  await until(() => plays === 1);
+  assert.equal(video.srcObject.getTracks().length, 2);
+  peer.ontrack({ track: { id: "later", kind: "audio", stop() {} } });
+  player.stop();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(plays, 1);
+  assert.equal(video.srcObject, null);
+});
+
 test("a temporary disconnection clears on recovery and preserves autoplay guidance", async (t) => {
   const video = new Video();
   video.blockPlay = true;

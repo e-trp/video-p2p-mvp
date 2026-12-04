@@ -16,7 +16,11 @@ case "$target:$(uname -s):$(uname -m)" in
     bundles=app,dmg
     export APPLE_SIGNING_IDENTITY=-
     ;;
-  linux-amd64:Linux:x86_64) bundle=deb; bundles=deb ;;
+  linux-amd64:Linux:x86_64)
+    bundle=deb; bundles=deb
+    : "${VIDEO_P2P_WEBKIT_RUNTIME:?A private WebRTC-enabled WebKit runtime is required}"
+    : "${VIDEO_P2P_WEBKIT_SOURCE:?The matching WebKit source archive is required}"
+    ;;
   *) echo "Unsupported platform or non-native architecture: $target" >&2; exit 1 ;;
 esac
 
@@ -32,6 +36,7 @@ if [[ "$bundle" == dmg ]]; then
 else
   package=("$bundle_dir"/deb/*.deb)
   [[ "${#package[@]}" == 1 && -s "${package[0]}" ]]
+  python3 -B scripts/bundle-linux-webkit.py "${package[0]}" "$VIDEO_P2P_WEBKIT_RUNTIME" "$VIDEO_P2P_WEBKIT_SOURCE"
   [[ "$(dpkg-deb --field "${package[0]}" Architecture)" == amd64 ]]
   python3 -B scripts/distribution.py inspect-deb "${package[0]}"
   dpkg-deb --info "${package[0]}"

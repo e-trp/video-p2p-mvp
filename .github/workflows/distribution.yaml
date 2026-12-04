@@ -29,7 +29,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Test distribution guards
-        run: python3 -B -m unittest discover -s scripts -p test_distribution.py
+        run: |
+          python3 -B -m unittest discover -s scripts -p test_distribution.py
+          python3 -B -m unittest discover -s scripts -p test_linux_runtime.py
       - name: Validate source and optional release tag
         id: source
         env:
@@ -38,7 +40,7 @@ jobs:
 
   build:
     needs: prepare
-    timeout-minutes: 90
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +53,7 @@ jobs:
             container: ''
           - platform: linux-amd64
             runner: ubuntu-24.04
-            container: rust:1-bookworm
+            container: rust:1-trixie
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
     defaults:
@@ -64,7 +66,14 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             cmake pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev patchelf libssl-dev python3 wmctrl
+            librsvg2-dev patchelf libssl-dev python3 wmctrl \
+            clang lld ninja-build curl dpkg-dev python3-gi gir1.2-webkit2-4.1 \
+            xvfb xauth dbus-x11 libgstreamer-plugins-bad1.0-dev libnice-dev \
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-nice
+          # Use the same distribution's declared WebKit build dependencies.
+          sed 's/^Types: deb$/Types: deb-src/' /etc/apt/sources.list.d/debian.sources > /etc/apt/sources.list.d/webkit-source.sources
+          apt-get update
+          apt-get build-dep -y --no-install-recommends webkit2gtk
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
@@ -86,14 +95,33 @@ jobs:
         run: command -v cmake || brew install cmake
       - name: Install the pinned Tauri CLI
         run: cargo install tauri-cli --version 2.10.1 --locked
+      - name: Cache the private WebKit runtime and corresponding source
+        if: matrix.platform == 'linux-amd64'
+        uses: actions/cache@v4
+        with:
+          path: |
+            artifacts/webkit/runtime
+            artifacts/webkit/webkitgtk-2.54.3.tar.xz
+          key: webkit-2.54.3-trixie-amd64-${{ hashFiles('scripts/build-linux-webkit.sh') }}
+      - name: Build WebRTC-enabled WebKit
+        if: matrix.platform == 'linux-amd64'
+        run: bash scripts/build-linux-webkit.sh artifacts/webkit
       - name: Build and inspect the installer
         env:
           BUILD_PLATFORM: ${{ matrix.platform }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           CARGO_BUILD_JOBS: '2'
+          VIDEO_P2P_WEBKIT_RUNTIME: artifacts/webkit/runtime
+          VIDEO_P2P_WEBKIT_SOURCE: artifacts/webkit/webkitgtk-2.54.3.tar.xz
         run: |
           mkdir -p artifacts/logs
           bash scripts/build-distribution.sh "$BUILD_PLATFORM" artifacts/installers 2>&1 | tee artifacts/logs/build.log
+      - name: Verify WebRTC from the packaged runtime
+        if: matrix.platform == 'linux-amd64'
+        run: |
+          dpkg-deb --extract artifacts/installers/*.deb artifacts/package-check
+          xvfb-run -a dbus-run-session -- python3 -I scripts/test-linux-webkit.py \
+            artifacts/package-check/usr/lib/video-p2p/webkit 2>&1 | tee artifacts/logs/packaged-webrtc.log
       - name: Save installers and checksums
         uses: actions/upload-artifact@v7
         with:
@@ -154,7 +182,7 @@ jobs:
           Development installers for review; this workflow does not certify release QA.
 
           - macOS: ad-hoc signed, not notarized; Gatekeeper approval is required.
-          - Linux: experimental Debian package. Capture/encoding are not implemented and playback is unvalidated.
+          - Linux: experimental Debian 13 amd64 package with a private WebRTC runtime. Capture/encoding and full release acceptance remain incomplete.
           - Signaling is a separate service and is not included in these desktop installers.
 
           Verify installation, platform support and the project release QA record before publishing.

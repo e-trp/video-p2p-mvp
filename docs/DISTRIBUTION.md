@@ -6,7 +6,7 @@ The **Desktop installers** workflow builds development installers on demand:
 | --- | --- | --- |
 | `macos-arm64` | Native Apple Silicon, `macos-15` | `.dmg` |
 | `macos-x86_64` | Native Intel, `macos-15-intel` | `.dmg` |
-| `linux-amd64` | `rust:1-bookworm` on an amd64 runner | `.deb` |
+| `linux-amd64` | `rust:1-trixie` on an amd64 runner | `.deb` |
 
 The workflow uses Tauri CLI `2.10.1`. Rust stable and OS packages can change between builds; the resolved Cargo lockfiles, compiler version, source commit and build host are retained. This is a repeatable build procedure, not a claim of bit-for-bit reproducibility. Both Rust workspaces have committed lockfiles, checked for first-party version consistency before building. Missing lockfiles fail validation. Installer builds pass `--locked` to Cargo through Tauri so CI uses the reviewed dependency graph on each platform.
 
@@ -43,9 +43,11 @@ sha256sum -c SHA256SUMS-linux-amd64.txt
 
 macOS installers use an ad-hoc signature (`APPLE_SIGNING_IDENTITY=-`) and are **not notarized**. The script checks the application signature, executable architecture and disk image integrity. These checks do not establish installation, Screen Recording permissions or media playback. Gatekeeper can require explicit approval in Privacy & Security. Developer ID signing/notarization remains M7-F2; no Apple credentials are required by this workflow.
 
-The Linux platform override selects `deb` and declares mandatory runtime `Depends`: `wmctrl` for the X11 source catalog, WebKitGTK API 4.1 (>= 2.38), and `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`, and `gstreamer1.0-nice`. These supply playback/audio conversion, RTP, WebRTC/DTLS/SRTP, H.264 decoding and ICE plugins, which are loaded dynamically and cannot be inferred from executable linkage alone. Tauri also adds GTK/WebKit runtime dependencies. Transitive libraries are resolved by APT; build tools and development headers are not application dependencies. Debian 12 is the build baseline to avoid imposing Debian 13's newer glibc requirement. Debian 12/13 and Ubuntu compatibility still require separate install/launch tests: the filename alone does not guarantee compatibility with every Debian derivative. The workflow checks Debian package architecture and the generated archive's mandatory dependency entries, then displays metadata/content. Missing entries, alternative-only dependencies and weakened configured version bounds fail the build. It does not install the package or exercise its GUI.
+The Linux platform override selects `deb` and declares mandatory runtime `Depends`: `wmctrl` for the X11 source catalog, WebKitGTK API 4.1 (>= 2.38), and `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`, and `gstreamer1.0-nice`. These supply playback/audio conversion, RTP, WebRTC/DTLS/SRTP, H.264 decoding and ICE plugins, which are loaded dynamically and cannot be inferred from executable linkage alone. Tauri also adds GTK/WebKit runtime dependencies. Transitive libraries are resolved by APT; build tools and development headers are not application dependencies. Debian 13 amd64 is now the build baseline for the private WebKit runtime. This raises the runtime baseline from the former Debian 12 build; Debian 12 and Ubuntu are not supported by this package without separate builds and verification. Existing session preferences retain the same format and location. The workflow checks Debian package architecture and the generated archive's mandatory dependency entries, then displays metadata/content. Missing entries, alternative-only dependencies and weakened configured version bounds fail the build. The workflow additionally extracts the final archive and verifies that its own WebKit and JavaScriptCore libraries are loaded, constructs a WebRTC peer, and requires H.264/Opus in its offer under Xvfb. A missing runtime or missing API fails the job before installer upload. This capability gate does not replace decoded media acceptance.
 
-Linux capture and video encoding are absent, and Linux WebView playback is unvalidated. The tested system Debian 13 WebKitGTK lacks `RTCPeerConnection`. An isolated WebRTC-enabled engine decodes incoming video, but pixel/audio/lifecycle acceptance still fails or is blocked; see [the stream investigation](qa/BUG-028-mac-debian-stream.md). Installing GStreamer dependencies does not enable WebRTC code omitted from the engine. The diagnostic engine is not bundled or installed by this package. These are experimental desktop-shell packages, not Linux streaming acceptance. There is no Linux ARM package in this initial matrix.
+Linux packages include a private GTK3 WebKitGTK 2.54.3 built with WebRTC enabled, its helper processes, and the matching source archive and build script. `scripts/build-linux-webkit.sh` verifies the pinned upstream source SHA-256; CI caches only the installed runtime and source. `scripts/bundle-linux-webkit.py` installs them under `/usr/lib/video-p2p/webkit`, relocates the application binary beside them, and generates a launcher that selects the private libraries, helper processes and injected bundle. System WebKit is preserved. `dpkg-shlibdeps` derives the additional runtime dependencies from every packaged ELF. The source archive, including upstream license notices, is under `/usr/share/doc/video-p2p/webkit`.
+
+The system Debian 13 engine still lacks `RTCPeerConnection`; GStreamer packages alone cannot add omitted engine code. The player also attaches populated media streams so WebKit discovers incoming video/audio tracks. Focused Mac-to-Debian fixture results and outstanding acceptance are recorded in [BUG-028 package verification](qa/BUG-028-bundled-runtime.md). Linux capture/encoding, wider distribution/device/network acceptance and Linux ARM packaging remain incomplete.
 
 Desktop installers do not include a running signaling service. Deploy/run `signaling-server` separately and configure its reachable address as described in [networking](NETWORKING.md).
 
@@ -60,7 +62,7 @@ sudo apt install ./VideoP2P_0.1.0_linux-amd64.deb
 
 Use the filename of the downloaded version. APT resolves and installs the declared libraries/plugins, including with `--no-install-recommends`; unavailable dependencies make installation fail. `dpkg -i` alone does not download dependencies. An offline installation needs the complete dependency set available locally. No maintainer script runs a nested package manager or replaces system WebKit.
 
-This completes runtime dependency installation, not streaming capability certification. On the tested Debian 13 engine, BUG-028 remains open even with all dependencies installed. See [BUG-030 closure](BUGS.md#bug-030-debian-package-omits-media-plugin-dependencies) for the actual package and APT checks.
+This installs the private engine and its runtime dependencies. Use the launcher `/usr/bin/desktop-app` or the desktop entry; launching `/usr/lib/video-p2p/desktop-app` directly bypasses engine selection. Source builds still use system WebKit unless explicitly launched with the private runtime. Installation is separate from full streaming certification. See [BUG-030 closure](BUGS.md#bug-030-debian-package-omits-media-plugin-dependencies) for the actual package and APT checks.
 
 ## Draft GitHub Release
 
@@ -72,13 +74,16 @@ Before enabling the tag path, the tagged source must contain this workflow and i
 
 ## Local Packaging and Verification
 
-Use a native machine with Rust, Python 3.11+, CMake, Tauri CLI `2.10.1` and the [platform prerequisites](INSTALLATION.md). For Debian, use the dependency list in [the workflow](../.github/workflows/distribution.yaml). Do not override `CARGO_TARGET_DIR` or `CARGO_BUILD_TARGET`; the helper verifies native architecture and uses repository-local targets.
+Use a native machine with Rust, Python 3.11+, CMake, Tauri CLI `2.10.1` and the [platform prerequisites](INSTALLATION.md). For Debian 13, use the application and WebKit build dependency commands in [the workflow](../.github/workflows/distribution.yaml). The first WebKit build is substantial; the workflow allows up to six hours. Runtime updates require a new pinned source/hash, rebuilt cache and media verification. Do not override `CARGO_TARGET_DIR` or `CARGO_BUILD_TARGET`; the helper verifies native architecture and uses repository-local targets.
 
 ```bash
 # Select exactly one command for the native machine. Output must not already exist.
 bash scripts/build-distribution.sh macos-arm64 artifacts/local-macos-arm64
 bash scripts/build-distribution.sh macos-x86_64 artifacts/local-macos-x86_64
-bash scripts/build-distribution.sh linux-amd64 artifacts/local-linux-amd64
+bash scripts/build-linux-webkit.sh artifacts/webkit
+VIDEO_P2P_WEBKIT_RUNTIME=artifacts/webkit/runtime \
+VIDEO_P2P_WEBKIT_SOURCE=artifacts/webkit/webkitgtk-2.54.3.tar.xz \
+  bash scripts/build-distribution.sh linux-amd64 artifacts/local-linux-amd64
 ```
 
 The helper preserves the installer outside `target` but leaves build products for further checks. After all verification, run both `cargo clean` commands from [QA](QA_CHECKLIST.md#automated-checks).
@@ -87,6 +92,7 @@ Portable source/tag/integrity regressions:
 
 ```bash
 python3 -B -m unittest discover -s scripts -p test_distribution.py
+python3 -B -m unittest discover -s scripts -p test_linux_runtime.py
 ```
 
 See [the task QA record](qa/distribution-0.1.0-2da6be6.md) for executed checks and unverified hosted/install scenarios. Official references: [Tauri GitHub distribution](https://v2.tauri.app/distribute/pipelines/github/), [Debian compatibility](https://v2.tauri.app/distribute/debian/), and [macOS signing](https://v2.tauri.app/distribute/sign/macos/).

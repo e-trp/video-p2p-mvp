@@ -2,7 +2,7 @@
 
 ## Scope And Dependencies
 
-This is a development prototype, not a validated signed release. macOS capture/encoding and desktop viewer playback are implemented; actual capture/packaged behavior still need QA. Linux capture/video encoding are absent and Linux WebView playback is unvalidated.
+This is a development prototype, not a validated signed release. macOS capture/encoding and desktop viewer playback are implemented; actual capture/packaged behavior still need QA. Linux capture/video encoding are absent; Debian 13 amd64 packages include a private WebRTC engine, with focused playback evidence and remaining limits in [package QA](qa/BUG-028-bundled-runtime.md).
 
 Required for development:
 
@@ -14,7 +14,7 @@ Required for development:
 - Node 22+ for viewer lifecycle tests and the optional browser probe.
 - Python 3 for icon regeneration; the release helper regenerates icons before building.
 
-Source builds require installing development prerequisites separately. The Debian installer declares runtime libraries and GStreamer plugins as mandatory dependencies; install it with `sudo apt install ./VideoP2P_0.1.0_linux-amd64.deb` (using the downloaded filename), so APT resolves them. See [Debian installation and engine limitations](DISTRIBUTION.md#installing-a-debian-package). Check your tools before building:
+Source builds require installing development prerequisites separately. The Debian 13 amd64 installer includes a private WebRTC-enabled WebKit, preserves system WebKit, and declares its runtime libraries and GStreamer plugins as mandatory dependencies; install it with `sudo apt install ./VideoP2P_0.1.0_linux-amd64.deb` (using the downloaded filename), so APT resolves them. See [Debian installation and engine limitations](DISTRIBUTION.md#installing-a-debian-package). Check your tools before building:
 
 ```bash
 cargo --version

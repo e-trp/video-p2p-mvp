@@ -641,8 +641,22 @@
           const context = canvas.getContext("2d"); context.drawImage(video, 0, 0);
           const pixel = [...context.getImageData(Math.floor(canvas.width * 0.8), Math.floor(canvas.height * 0.7), 1, 1).data];
           assert(pixel[0] > 140 && pixel[1] > 30 && pixel[1] < 110 && pixel[2] < 80, `Unexpected native fixture pixel: ${pixel}`);
+          const firstFrame = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          let changedPixels = 0;
+          await until(async () => {
+            await sleep(200);
+            context.drawImage(video, 0, 0);
+            const nextFrame = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            changedPixels = 0;
+            for (let i = 0; i < firstFrame.length; i += 4) {
+              if (Math.abs(firstFrame[i] - nextFrame[i]) > 40
+                || Math.abs(firstFrame[i + 1] - nextFrame[i + 1]) > 40
+                || Math.abs(firstFrame[i + 2] - nextFrame[i + 2]) > 40) changedPixels++;
+            }
+            return changedPixels > 200;
+          }, "moving native fixture pixels", 5000);
           mediaReady = true;
-          return { width: canvas.width, height: canvas.height, pixel, state: await snapshot() };
+          return { width: canvas.width, height: canvas.height, pixel, changedPixels, state: await snapshot() };
         });
         await check(config.native_audio ? "Native audio reaches decoded PCM with viewer polling disabled"
           : "Native audio opt-out retains video without audio", async () => {
@@ -667,7 +681,14 @@
           await sleep(2200);
           const after = await snapshot();
           assert(!after.ui_auto_refresh_enabled && after.decoded_video_frame_count > before.decoded_video_frame_count + 5, "Native video stalled without polling");
-          if (config.native_audio) assert(after.received_audio_sample_count > before.received_audio_sample_count + 48000, "Native audio samples stalled");
+          if (config.native_audio) {
+            // Some WebKitGTK engines omit totalSamplesReceived. Verify fresh decoded PCM
+            // and advancing RTP on every engine instead of requiring an optional statistic.
+            const pcm = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(pcm);
+            const freshRms = Math.sqrt(pcm.reduce((sum, value) => sum + value * value, 0) / pcm.length);
+            assert(freshRms > 0.001 && after.received_audio_packet_count > before.received_audio_packet_count,
+              "Native audio packets or fresh decoded PCM stalled");
+          }
           else assert(after.received_audio_sample_count === 0 && after.received_audio_packet_count === 0, "Audio opt-out reached the viewer");
           return { peak, rms, audioContext: audio?.state, before, after, outputGain: 0 };
         });

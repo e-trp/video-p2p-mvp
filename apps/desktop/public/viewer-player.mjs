@@ -5,7 +5,7 @@ export class ViewerPlayer {
     this.invoke = invoke;
     this.onStatus = onStatus;
     this.peerFactory = peerFactory ?? ((config) => {
-      if (typeof globalThis.RTCPeerConnection !== "function") throw new Error("WebRTC playback is unavailable in this WebView. Update the system WebView and reconnect.");
+      if (typeof globalThis.RTCPeerConnection !== "function") throw new Error("WebRTC playback is unavailable: this WebView does not expose RTCPeerConnection. A WebRTC-enabled WebView runtime is required.");
       return new globalThis.RTCPeerConnection(config);
     });
     this.streamFactory = streamFactory ?? (() => new globalThis.MediaStream());
@@ -27,7 +27,7 @@ export class ViewerPlayer {
     if (this.context?.generation === session.viewer_generation) return;
     this.stop();
     const context = {
-      generation: session.viewer_generation, closed: false, peer: null, stream: null,
+      generation: session.viewer_generation, closed: false, peer: null, stream: null, attachedStream: null,
       pendingIce: [], localIce: [], answerSent: false, outgoing: Promise.resolve(),
       state: "waiting", error: null, lastStats: 0, report: null, dataReady: false,
       timer: null, wake: null,
@@ -67,18 +67,20 @@ export class ViewerPlayer {
   }
 
   async play(context) {
+    const stream = context.stream;
+    const ownsPlayback = () => this.current(context) && context.stream === stream && this.video.srcObject === stream;
     try {
       await this.video.play();
-      if (this.current(context)) {
+      if (ownsPlayback()) {
         context.state = "playing";
         context.error = null;
       }
     } catch (error) {
-      if (!this.current(context)) return;
+      if (!ownsPlayback()) return;
       context.state = "blocked";
       context.error = `Click Play or Enable Sound to allow playback: ${error.message ?? error}`;
     }
-    this.notify(context);
+    if (ownsPlayback()) this.notify(context);
   }
 
   closeContext(context) {
@@ -93,7 +95,7 @@ export class ViewerPlayer {
       context.peer.close();
     }
     context.stream?.getTracks().forEach((track) => track.stop());
-    if (this.video.srcObject === context.stream) {
+    if (this.video.srcObject === context.attachedStream) {
       this.video.pause();
       this.video.srcObject = null;
     }
@@ -133,12 +135,25 @@ export class ViewerPlayer {
       error.unsupported = true;
       throw error;
     }
-    this.video.srcObject = context.stream;
     context.peer.ontrack = (event) => {
       if (!this.current(context)) return;
-      if (!context.stream.getTracks().some((track) => track.id === event.track.id)) context.stream.addTrack(event.track);
-      this.notify(context);
-      void this.play(context);
+      const tracks = context.stream.getTracks();
+      if (tracks.some((track) => track.id === event.track.id)) return;
+      // WebKitGTK does not discover tracks added to an already attached empty stream.
+      // Attach a populated stream, retaining existing tracks when audio/video arrives later.
+      const stream = this.streamFactory();
+      for (const track of tracks) stream.addTrack(track);
+      stream.addTrack(event.track);
+      context.stream = stream;
+      // Coalesce tracks dispatched together while applying an offer. A replaced
+      // stream's pending play promise must not overwrite the latest playback state.
+      queueMicrotask(() => {
+        if (!this.current(context) || context.stream !== stream) return;
+        context.attachedStream = stream;
+        this.video.srcObject = stream;
+        this.notify(context);
+        void this.play(context);
+      });
     };
     context.peer.onicecandidate = (event) => {
       if (!event.candidate || !this.current(context)) return;

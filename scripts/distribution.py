@@ -105,7 +105,7 @@ def collect(root, bundle_dir, output, target):
         "workflow_run": os.environ.get("GITHUB_RUN_ID"),
         "workflow_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
         "signing": "ad-hoc; not notarized" if extension == "dmg" else "unsigned Debian package",
-        "limitations": "Development build. Linux capture/encoding are absent; Linux playback is unvalidated.",
+        "limitations": "Development build. Linux requires Debian 13 amd64 and includes a private WebRTC runtime; capture/encoding and full release acceptance remain incomplete.",
     })
     (output / f"build-{target}.json").write_text(json.dumps(metadata, indent=2) + "\n")
     checksums = []
