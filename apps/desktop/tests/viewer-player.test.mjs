@@ -313,7 +313,7 @@ const videoStats = (timestamp, frames, duration) => ({
   framesDecoded: frames, totalDecodeTime: duration,
   jitterBufferEmittedCount: frames, jitterBufferDelay: duration * 2,
 });
-const noTiming = { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null };
+const noTiming = { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null };
 
 test("receiver timings use per-interval weighted averages in milliseconds", () => {
   const sample = timingSampler();
@@ -326,7 +326,7 @@ test("receiver timings use per-interval weighted averages in milliseconds", () =
   assert.deepEqual(sample(entries(1000, [100, 10], [5, 1], 48000, 100)), noTiming);
   // New video: 4 frames / 0.125 seconds, plus 12 frames / 0.375 seconds.
   const measured = sample(entries(2000, [104, 10.125], [17, 1.375], 96000, 1300));
-  assert.deepEqual(measured, { video_decode_ms: 31.25, video_jitter_buffer_ms: 62.5, audio_jitter_buffer_ms: 25 });
+  assert.deepEqual(measured, { ...noTiming, video_decode_ms: 31.25, video_jitter_buffer_ms: 62.5, audio_jitter_buffer_ms: 25 });
   assert.deepEqual(sample(entries(3000, [104, 10.125], [17, 1.375], 96000, 1300)), noTiming,
     "An interval without media must not retain the previous measurement");
 });
@@ -365,4 +365,126 @@ test("new streams and connection epochs do not inherit receiver timings", () => 
   assert.deepEqual(sample([["video", videoStats(5000, 50, 5)]], "disconnected"), noTiming);
   assert.deepEqual(sample([["video", videoStats(6000, 60, 6)]]), noTiming);
   assert.deepEqual(timingSampler()([["video", videoStats(7000, 70, 7)]]), noTiming, "A replacement viewer starts without timings");
+});
+
+class FrameVideo extends Video {
+  constructor() { super(); this.callbacks = new Map(); this.nextHandle = 0; this.frames = 0; this.paused = false; }
+  requestVideoFrameCallback(callback) { const handle = ++this.nextHandle; this.callbacks.set(handle, callback); return handle; }
+  cancelVideoFrameCallback(handle) { this.callbacks.delete(handle); }
+  async play() { this.paused = false; await super.play(); }
+  pause() { this.paused = true; super.pause(); }
+  present(metadata = {}) {
+    assert.equal(this.callbacks.size, 1, "Exactly one frame observer should be pending");
+    const [handle, callback] = this.callbacks.entries().next().value;
+    this.callbacks.delete(handle);
+    callback(200, { receiveTime: 100, presentationTime: 130, expectedDisplayTime: 140,
+      presentedFrames: ++this.frames, ...metadata });
+  }
+}
+
+async function framePlayer(t, video = new FrameVideo()) {
+  const peer = new Peer();
+  const player = new ViewerPlayer({ video, peerFactory: () => peer, streamFactory: () => new Stream(),
+    pollMs: 5, statsMs: 60000,
+    invoke: async (command, args) => command === "viewer_poll_signals" ? batch(args.generation) : undefined });
+  t.after(() => player.stop());
+  player.sync(session(1));
+  await until(() => peer.ontrack);
+  peer.ontrack({ track: { id: "video", kind: "video", stop() {} } });
+  await until(() => video.srcObject);
+  const sample = () => collectReport(new Map(), peer, video, player.context).timing.video_receive_to_display_ms;
+  return { player, peer, video, sample };
+}
+
+test("frame timing averages observed frames in receiver-clock milliseconds and expires each report", async (t) => {
+  const { video, sample } = await framePlayer(t);
+  assert.equal(sample(), null);
+  video.present(); // 40 ms, even though callback dispatch at 200 ms was late.
+  video.present({ receiveTime: 110 }); // 30 ms.
+  assert.equal(sample(), 35);
+  assert.equal(sample(), null, "No callback means no fresh measurement, including a hidden or stalled element");
+  video.present({ receiveTime: 140, presentationTime: 140, captureTime: -50000 });
+  assert.equal(sample(), 0, "Zero is a measurement; captureTime must not enter receiver-only timing");
+  video.present({ presentationTime: 150 });
+  assert.equal(sample(), 40, "An estimated display time can precede actual compositor submission, as observed in Chrome");
+});
+
+test("frame timing ignores unavailable metadata, invalid chronology and duplicate frames", async (t) => {
+  const { video, sample } = await framePlayer(t);
+  for (const field of ["receiveTime", "presentationTime", "expectedDisplayTime"]) {
+    for (const value of [undefined, null, NaN, Infinity, -1, "100"]) {
+      video.present({ [field]: value });
+      assert.equal(sample(), null, `${field}=${value} must be unavailable`);
+    }
+  }
+  for (const metadata of [{ receiveTime: 131 }, { expectedDisplayTime: 99 },
+    { presentedFrames: 0 }, { presentedFrames: 1.5 }, { presentedFrames: Infinity }]) {
+    video.present(metadata);
+    assert.equal(sample(), null);
+  }
+  video.present();
+  assert.equal(sample(), 40);
+  video.present({ presentedFrames: video.frames });
+  assert.equal(sample(), null, "Repeated frames must not be counted twice");
+  video.present({ presentedFrames: 1 });
+  assert.equal(sample(), null, "A frame counter reset starts a new baseline");
+  video.present({ presentedFrames: 2 });
+  assert.equal(sample(), 40);
+});
+
+test("frame observations clear on pause, disconnect, stream replacement and stop", async (t) => {
+  const { video, peer, player, sample } = await framePlayer(t);
+  video.present();
+  video.pause();
+  assert.equal(sample(), null);
+  video.present();
+  assert.equal(sample(), null, "A queued callback during pause cannot publish timing");
+  await video.play();
+  video.present();
+  assert.equal(sample(), 40);
+  video.present();
+  const oldConnectionCallback = video.callbacks.values().next().value;
+  peer.connectionState = "disconnected";
+  peer.onconnectionstatechange();
+  assert.equal(video.callbacks.size, 0);
+  assert.equal(sample(), null);
+  peer.connectionState = "connected";
+  peer.onconnectionstatechange();
+  oldConnectionCallback(200, { receiveTime: 100, presentationTime: 130, expectedDisplayTime: 140, presentedFrames: 999 });
+  assert.equal(sample(), null);
+  assert.equal(video.callbacks.size, 1, "Late callbacks cannot create a second observer");
+  video.present();
+  const oldStreamCallback = video.callbacks.values().next().value;
+  peer.ontrack({ track: { id: "audio", kind: "audio", stop() {} } });
+  await until(() => video.srcObject.getTracks().length === 2);
+  assert.equal(sample(), null, "A reattached stream must not inherit old frame observations");
+  oldStreamCallback(200, { receiveTime: 100, presentationTime: 130, expectedDisplayTime: 140, presentedFrames: 999 });
+  assert.equal(sample(), null);
+  assert.equal(video.callbacks.size, 1);
+  video.present();
+  assert.equal(sample(), 40);
+  const stoppedContext = player.context;
+  const stoppedCallback = video.callbacks.values().next().value;
+  player.stop();
+  assert.equal(video.callbacks.size, 0);
+  assert.equal(stoppedContext.frameObserver, null);
+  player.sync(session(2));
+  await until(() => player.context?.peer);
+  stoppedCallback(200, { receiveTime: 100, presentationTime: 130, expectedDisplayTime: 140, presentedFrames: 1000 });
+  assert.equal(sample(), null, "An old generation cannot overwrite replacement timings");
+  assert.equal(video.callbacks.size, 0);
+});
+
+test("missing or rejected frame callback support does not prevent playback", async (t) => {
+  for (const support of ["absent", "cannot-cancel", "throws"]) {
+    const video = new FrameVideo();
+    if (support === "absent") video.requestVideoFrameCallback = undefined;
+    if (support === "cannot-cancel") video.cancelVideoFrameCallback = undefined;
+    if (support === "throws") video.requestVideoFrameCallback = () => { throw new Error("unavailable"); };
+    const { player, sample } = await framePlayer(t, video);
+    assert.equal(player.context.state, "playing");
+    assert.equal(sample(), null);
+    assert.equal(video.callbacks.size, 0);
+    player.stop();
+  }
 });

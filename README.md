@@ -14,7 +14,7 @@ The [GUI verification](docs/qa/gui-client-0.1.0-6bd1a31.md) and [native lifecycl
 - Desktop viewer video/audio playback, muted startup, explicit sound controls, and lifecycle cleanup.
 - RTCP PLI/FIR keyframe recovery with coalescing, a 500 ms cooldown, and host counters.
 - Source selection, stop/reset/reconnect, session diagnostics, and local preferences.
-- Optional receiver jitter-buffer and video-decode interval timings in milliseconds; end-to-end latency/A/V skew remain open.
+- Optional receiver buffer/decode timings and estimated receive-to-display timing in milliseconds; end-to-end latency/A/V skew remain open.
 - Custom STUN/TURN configuration. Services and deployment defaults are not bundled.
 
 The local GUI demo only simulates session state. Debug media bursts contain non-playable payloads. CLI WebRTC commands are short negotiation/packetization checks that exit after connection; they are not streaming players. Legacy CLI `sender`/`receiver` commands transfer mock packets over UDP separately from WebRTC.

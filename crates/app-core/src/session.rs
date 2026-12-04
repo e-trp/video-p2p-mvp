@@ -2174,6 +2174,7 @@ mod tests {
                         video_jitter_buffer_ms: Some(15.0),
                         audio_jitter_buffer_ms: Some(20.0),
                         video_decode_ms: Some(2.5),
+                        video_receive_to_display_ms: Some(25.0),
                     },
                     video_frames: 7,
                     audio_samples: 960,
@@ -2187,6 +2188,7 @@ mod tests {
         assert_eq!(live.received_audio_sample_count, 960);
         assert_eq!(live.recovery_state, "healthy");
         assert_eq!(live.viewer_timing.video_decode_ms, Some(2.5));
+        assert_eq!(live.viewer_timing.video_receive_to_display_ms, Some(25.0));
         assert_eq!(live.viewer_timing.video_jitter_buffer_ms, Some(15.0));
         assert_eq!(live.viewer_timing.audio_jitter_buffer_ms, Some(20.0));
         manager.stop();

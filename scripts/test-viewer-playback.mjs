@@ -90,7 +90,19 @@ const player = new ViewerPlayer({ video, invoke, peerFactory: (config) => {
   };
   return peer;
 } });
-function finish(result) { window.finishProbe(result); }
+const frameEvidence = { callbackApi: typeof video.requestVideoFrameCallback === "function", callbacks: 0, last: null };
+let frameHandle = null;
+function observeFrame(_now, metadata) {
+  frameEvidence.callbacks++;
+  frameEvidence.last = { receiveTime: metadata.receiveTime, presentationTime: metadata.presentationTime,
+    expectedDisplayTime: metadata.expectedDisplayTime, presentedFrames: metadata.presentedFrames };
+  frameHandle = video.requestVideoFrameCallback(observeFrame);
+}
+if (frameEvidence.callbackApi) frameHandle = video.requestVideoFrameCallback(observeFrame);
+function finish(result) {
+  if (frameHandle !== null) video.cancelVideoFrameCallback(frameHandle);
+  window.finishProbe(result);
+}
 try {
   player.sync(await invoke("start"));
   const audio = new AudioContext();
@@ -119,6 +131,10 @@ try {
   const supportedTimings = timingMetrics.filter(([, kind, duration, count]) => rawStats.some((stat) =>
     stat.type === "inbound-rtp" && !stat.isRemote && (stat.kind ?? stat.mediaType) === kind
     && Number.isFinite(stat[duration]) && stat[duration] >= 0 && stat[count] > 0)).map(([name]) => name);
+  const frameMetadata = frameEvidence.last;
+  const frameTimingSupported = frameMetadata && [frameMetadata.receiveTime, frameMetadata.presentationTime,
+    frameMetadata.expectedDisplayTime].every(Number.isFinite);
+  if (frameTimingSupported) supportedTimings.push("video_receive_to_display_ms");
   const timingDeadline = Date.now() + 5000;
   let timingSnapshot;
   do {
@@ -129,7 +145,10 @@ try {
   if (!supportedTimings.every((name) => Number.isFinite(timingSnapshot.timing?.[name]) && timingSnapshot.timing[name] >= 0)) {
     throw new Error("Available receiver timing did not reach the Rust snapshot: " + JSON.stringify(timingSnapshot));
   }
-  const receiverTiming = { supported: supportedTimings, timing: timingSnapshot.timing };
+  if (!frameTimingSupported && timingSnapshot.timing.video_receive_to_display_ms !== null) {
+    throw new Error("Unavailable frame timing must remain null");
+  }
+  const receiverTiming = { supported: supportedTimings, timing: timingSnapshot.timing, frameEvidence: structuredClone(frameEvidence) };
   let signalingLoss = null;
   if (${signalingDisconnectMode}) {
     const peer = player.context.peer;
@@ -173,7 +192,7 @@ try {
     && result.cleanup.signalingState === "closed" && result.cleanup.tracks.every((track) => track.state === "ended");
   await audio.close();
   finish(result);
-} catch (error) { player.stop(); finish({ error: String(error.message ?? error), answerShape, codecs: globalThis.RTCRtpReceiver?.getCapabilities?.("video")?.codecs }); }
+} catch (error) { player.stop(); finish({ error: String(error.message ?? error), answerShape, frameEvidence, codecs: globalThis.RTCRtpReceiver?.getCapabilities?.("video")?.codecs }); }
 </script>`;
 
 try {

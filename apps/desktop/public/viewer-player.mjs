@@ -32,6 +32,7 @@ export class ViewerPlayer {
       state: "waiting", error: null, lastStats: 0, report: null, dataReady: false,
       timer: null, wake: null,
       timingHistory: new Map(),
+      frameObserver: null,
     };
     this.context = context;
     this.video.muted = true;
@@ -55,6 +56,7 @@ export class ViewerPlayer {
     if (context && this.current(context) && this.video.srcObject === context.stream && context.stream?.getTracks().length) {
       context.state = state;
       context.error = null;
+      if (state === "paused") this.clearFrameTiming(context);
       this.notify(context);
     }
   }
@@ -86,6 +88,7 @@ export class ViewerPlayer {
 
   closeContext(context) {
     context.closed = true;
+    this.stopFrameObservation(context);
     if (context.timer !== null) clearTimeout(context.timer);
     context.wake?.();
     if (context.peer) {
@@ -153,6 +156,7 @@ export class ViewerPlayer {
         if (!this.current(context) || context.stream !== stream) return;
         context.attachedStream = stream;
         this.video.srcObject = stream;
+        this.observeFrames(context);
         this.notify(context);
         void this.play(context);
       });
@@ -174,12 +178,61 @@ export class ViewerPlayer {
     };
     context.peer.onconnectionstatechange = () => {
       if (!this.current(context)) return;
+      if (context.peer.connectionState === "connected") this.observeFrames(context);
+      else this.stopFrameObservation(context);
       if (context.peer.connectionState === "failed") {
         void this.fail(context, new Error("Peer connection failed. Reconnect both peers to retry."));
         return;
       }
       this.notify(context);
     };
+  }
+
+  clearFrameTiming(context) {
+    if (context.frameObserver) {
+      context.frameObserver.mean = null;
+      context.frameObserver.count = 0;
+    }
+  }
+
+  stopFrameObservation(context) {
+    const observer = context.frameObserver;
+    context.frameObserver = null;
+    if (observer?.handle != null) this.video.cancelVideoFrameCallback(observer.handle);
+  }
+
+  observeFrames(context) {
+    this.stopFrameObservation(context);
+    const stream = context.attachedStream;
+    if (!stream?.getTracks().some((track) => track.kind === "video")
+        || typeof this.video.requestVideoFrameCallback !== "function"
+        || typeof this.video.cancelVideoFrameCallback !== "function") return;
+    const observer = { handle: null, frames: 0, mean: null, count: 0 };
+    context.frameObserver = observer;
+    const ownsStream = () => this.current(context) && context.frameObserver === observer && this.video.srcObject === stream;
+    const schedule = () => {
+      try { observer.handle = this.video.requestVideoFrameCallback(onFrame); }
+      catch { this.stopFrameObservation(context); /* Optional diagnostics must not prevent playback. */ }
+    };
+    const onFrame = (_now, metadata) => {
+      if (!ownsStream()) return;
+      observer.handle = null;
+      const { receiveTime, presentationTime, expectedDisplayTime, presentedFrames } = metadata;
+      if (context.peer.connectionState === "connected" && !this.video.paused
+          && Number.isSafeInteger(presentedFrames) && presentedFrames > observer.frames
+          && [receiveTime, presentationTime, expectedDisplayTime].every((value) => Number.isFinite(value) && value >= 0)
+          && receiveTime <= presentationTime && receiveTime <= expectedDisplayTime) {
+        // All timestamps share the receiver's performance clock. Display time is
+        // estimated and may precede compositor submission. This excludes capture,
+        // encoding and network transit.
+        const delay = expectedDisplayTime - receiveTime;
+        observer.count++;
+        observer.mean = observer.mean === null ? delay : observer.mean + (delay - observer.mean) / observer.count;
+      }
+      if (Number.isSafeInteger(presentedFrames) && presentedFrames > 0) observer.frames = presentedFrames;
+      schedule();
+    };
+    schedule();
   }
 
   send(context, signal) {
@@ -267,7 +320,7 @@ function emptyReport() {
 }
 
 function emptyTiming() {
-  return { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null };
+  return { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null };
 }
 
 // Cumulative WebRTC durations are seconds. Difference matching per-stream counters
@@ -277,7 +330,13 @@ function collectTiming(stats, peer, context) {
   const current = new Map();
   context.timingHistory = current;
   const result = emptyTiming();
-  if (peer.connectionState !== "connected") return result;
+  const observer = context.frameObserver;
+  if (observer) {
+    result.video_receive_to_display_ms = observer.mean;
+    observer.mean = null;
+    observer.count = 0;
+  }
+  if (peer.connectionState !== "connected") return emptyTiming();
   const metrics = [
     ["video_jitter_buffer_ms", "video", "jitterBufferDelay", "jitterBufferEmittedCount"],
     ["audio_jitter_buffer_ms", "audio", "jitterBufferDelay", "jitterBufferEmittedCount"],

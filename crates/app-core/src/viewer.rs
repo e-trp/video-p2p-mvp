@@ -74,7 +74,7 @@ impl From<ViewerSignal> for SignalingMessage {
 
 /// Receiver timing over the latest browser statistics interval, in milliseconds.
 ///
-/// Missing browser counters, a new stream, or an interval without new media yields
+/// Missing browser counters/metadata or an interval without new observations yields
 /// `None`. These metrics do not measure capture-to-display latency or A/V skew.
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct ViewerTiming {
@@ -84,6 +84,10 @@ pub struct ViewerTiming {
     pub audio_jitter_buffer_ms: Option<f64>,
     /// Mean decoder processing time of newly decoded video frames.
     pub video_decode_ms: Option<f64>,
+    /// Mean estimated time from last-packet arrival to display for frames observed
+    /// by browser presentation callbacks since the last report. Not all frames
+    /// necessarily produce callbacks; unsupported/paused/hidden playback may yield `None`.
+    pub video_receive_to_display_ms: Option<f64>,
 }
 
 impl ViewerTiming {
@@ -92,6 +96,7 @@ impl ViewerTiming {
             self.video_jitter_buffer_ms,
             self.audio_jitter_buffer_ms,
             self.video_decode_ms,
+            self.video_receive_to_display_ms,
         ]
         .into_iter()
         .flatten()
@@ -410,6 +415,7 @@ mod tests {
             video_jitter_buffer_ms: Some(12.5),
             audio_jitter_buffer_ms: Some(0.0),
             video_decode_ms: None,
+            video_receive_to_display_ms: Some(35.0),
         };
         let report = ViewerPlaybackReport {
             connection_state: "connected".into(),
@@ -421,12 +427,13 @@ mod tests {
         viewer.report(report.clone()).unwrap();
         assert_eq!(viewer.timing, timing);
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1] {
-            for index in 0..3 {
+            for index in 0..4 {
                 let mut invalid = report.clone();
                 match index {
                     0 => invalid.timing.video_jitter_buffer_ms = Some(value),
                     1 => invalid.timing.audio_jitter_buffer_ms = Some(value),
-                    _ => invalid.timing.video_decode_ms = Some(value),
+                    2 => invalid.timing.video_decode_ms = Some(value),
+                    _ => invalid.timing.video_receive_to_display_ms = Some(value),
                 }
                 invalid.video_frames = 999;
                 assert!(viewer.report(invalid).is_err());
@@ -464,5 +471,17 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(report.timing, ViewerTiming::default());
+    }
+
+    #[test]
+    fn older_timing_reports_can_omit_frame_presentation_measurements() {
+        let timing: ViewerTiming = serde_json::from_value(serde_json::json!({
+            "video_jitter_buffer_ms": 12.5, "audio_jitter_buffer_ms": 0.0,
+            "video_decode_ms": 2.5
+        }))
+        .unwrap();
+        assert_eq!(timing.video_jitter_buffer_ms, Some(12.5));
+        assert_eq!(timing.video_receive_to_display_ms, None);
+        assert!(timing.is_valid());
     }
 }

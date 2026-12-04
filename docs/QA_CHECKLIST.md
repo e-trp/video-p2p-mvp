@@ -48,7 +48,7 @@ python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 python3 -B -m unittest discover -s scripts -p test_distribution.py
 ```
 
-The [M1-F1 receiver-timing slice](qa/M1-F1-receiver-timing.md) verifies optional interval measurements through browser reports, validated Rust snapshots and real Tauri diagnostic rows, including unavailable values after Stop. This does not establish capture-to-render latency or A/V skew.
+The [M1-F1 receiver-timing slice](qa/M1-F1-receiver-timing.md) verifies optional interval measurements through browser reports, validated Rust snapshots and real Tauri diagnostic rows, including unavailable values after Stop. The [frame-presentation slice](qa/M1-F1-frame-timing.md) adds optional receive-to-display estimates and verifies pause/Stop clearing separately. Neither establishes capture-to-render latency or A/V skew.
 
 Both Rust lockfiles are tracked; Debian and distribution builds must use them without regeneration. See [the dependency-resolution regression](BUGS.md#bug-031-debian-ci-resolves-incompatible-tauri-macros).
 

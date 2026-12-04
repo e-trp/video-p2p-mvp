@@ -393,6 +393,7 @@ function setCaptureRuntime(session) {
     ["Video Buffer (interval avg)", formatMetricMs(session.viewer_timing?.video_jitter_buffer_ms)],
     ["Audio Buffer (interval avg)", formatMetricMs(session.viewer_timing?.audio_jitter_buffer_ms)],
     ["Video Decode (interval avg)", formatMetricMs(session.viewer_timing?.video_decode_ms)],
+    ["Video Receive to Display (observed avg, estimated)", formatMetricMs(session.viewer_timing?.video_receive_to_display_ms)],
     ["Viewer Playback", session.viewer_playback_state ?? "not_started"],
     ["Native Video", session.last_native_video_summary ?? "waiting for frames"],
     ["Native Audio", session.last_native_audio_summary ?? "waiting for audio"],

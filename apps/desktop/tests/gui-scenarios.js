@@ -874,6 +874,30 @@
         for (const [name] of supported) assert(/^[0-9]+\.[0-9]ms$/.test(displayed[name]), `Missing timing row: ${name}`);
         return { supported: supported.map(([name]) => name), displayed, state: await snapshot() };
       });
+      await check("Frame presentation timing reaches the diagnostic table when metadata is available", async () => {
+        assert(mediaReady, "Decoded playback prerequisite failed");
+        await visibleViewerPlayback();
+        const video = el("viewer-video");
+        let metadata = null;
+        if (typeof video.requestVideoFrameCallback === "function") {
+          let handle;
+          try {
+            handle = video.requestVideoFrameCallback((_now, frame) => { metadata = frame; });
+            await until(() => metadata, "visible video frame metadata", 5000);
+          } finally { video.cancelVideoFrameCallback(handle); }
+        }
+        const supported = Boolean(metadata && [metadata.receiveTime, metadata.presentationTime,
+          metadata.expectedDisplayTime].every(Number.isFinite));
+        const field = "video_receive_to_display_ms";
+        await until(async () => {
+          const value = (await snapshot()).viewer_timing[field];
+          return supported ? Number.isFinite(value) && value >= 0 : value === null;
+        }, "frame presentation timing IPC");
+        await refresh();
+        const displayed = row("capture-runtime", "Video Receive to Display (observed avg, estimated)");
+        assert(supported ? /^[0-9]+\.[0-9]ms$/.test(displayed) : displayed === "n/a", "Incorrect frame timing row");
+        return { supported, metadata, displayed, timing: (await snapshot()).viewer_timing };
+      });
       await check("Sound control state and pause/resume", async () => {
         if (!mediaReady) return { qaResult: "BLOCKED", reason: "Visible decoded playback prerequisite failed; trusted gestures remain separate QA" };
         await visibleViewerPlayback();
@@ -883,6 +907,7 @@
         assert(el("viewer-video").muted && el("viewer-sound-btn").textContent === "Enable Sound", "Mute Sound did not update state");
         el("viewer-video").pause(); await sleep(120);
         assert(el("viewer-video").paused, "Pause did not apply");
+        await until(async () => (await snapshot()).viewer_timing.video_receive_to_display_ms === null, "paused frame timing cleared");
         await el("viewer-video").play();
         assert(!el("viewer-video").paused, "Resume did not apply");
       });
@@ -895,7 +920,8 @@
         assert(peer?.signalingState === "closed", "Stop retained an open browser peer");
         assert(el("viewer-playback-status").textContent.includes("Join a room"), "Stop retains playback status");
         assert(Object.values((await snapshot()).viewer_timing).every((value) => value === null), "Stop retains receiver timing");
-        for (const label of ["Video Buffer (interval avg)", "Audio Buffer (interval avg)", "Video Decode (interval avg)"]) {
+        for (const label of ["Video Buffer (interval avg)", "Audio Buffer (interval avg)", "Video Decode (interval avg)",
+          "Video Receive to Display (observed avg, estimated)"]) {
           assert(row("capture-runtime", label) === "n/a", `Stop retains ${label}`);
         }
       });
