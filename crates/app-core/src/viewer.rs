@@ -72,6 +72,33 @@ impl From<ViewerSignal> for SignalingMessage {
     }
 }
 
+/// Receiver timing over the latest browser statistics interval, in milliseconds.
+///
+/// Missing browser counters, a new stream, or an interval without new media yields
+/// `None`. These metrics do not measure capture-to-display latency or A/V skew.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ViewerTiming {
+    /// Mean residence time of newly emitted video frames in the jitter buffer.
+    pub video_jitter_buffer_ms: Option<f64>,
+    /// Mean residence time of newly emitted audio samples in the jitter buffer.
+    pub audio_jitter_buffer_ms: Option<f64>,
+    /// Mean decoder processing time of newly decoded video frames.
+    pub video_decode_ms: Option<f64>,
+}
+
+impl ViewerTiming {
+    fn is_valid(self) -> bool {
+        [
+            self.video_jitter_buffer_ms,
+            self.audio_jitter_buffer_ms,
+            self.video_decode_ms,
+        ]
+        .into_iter()
+        .flatten()
+        .all(|value| value.is_finite() && value >= 0.0)
+    }
+}
+
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct ViewerPlaybackReport {
     pub connection_state: String,
@@ -88,6 +115,9 @@ pub struct ViewerPlaybackReport {
     pub ice_path_summary: String,
     pub data_channel_ready: bool,
     pub stats_reports: usize,
+    /// Optional interval measurements; omitted timing supports older reporting clients.
+    #[serde(default)]
+    pub timing: ViewerTiming,
 }
 
 pub(crate) struct BrowserViewer {
@@ -97,6 +127,7 @@ pub(crate) struct BrowserViewer {
     pub error: Option<String>,
     pub video_frames: u64,
     pub audio_samples: u64,
+    pub timing: ViewerTiming,
     pending: VecDeque<SignalingMessage>,
 }
 
@@ -109,6 +140,7 @@ impl BrowserViewer {
             error: None,
             video_frames: 0,
             audio_samples: 0,
+            timing: ViewerTiming::default(),
             pending: VecDeque::new(),
             transport: TransportSnapshot {
                 room,
@@ -228,6 +260,7 @@ impl BrowserViewer {
                 .rtt_ms
                 .is_some_and(|rtt| !rtt.is_finite() || rtt < 0.0)
             || !["unknown", "direct", "relay"].contains(&report.ice_path_kind.as_str())
+            || !report.timing.is_valid()
         {
             return Err("invalid viewer playback report".into());
         }
@@ -236,6 +269,11 @@ impl BrowserViewer {
             "connecting" => TransportStage::PeerConnecting,
             "closed" => TransportStage::Closed,
             _ => self.transport.stage,
+        };
+        self.timing = if report.connection_state == "connected" {
+            report.timing
+        } else {
+            ViewerTiming::default()
         };
         self.transport.connection_state = report.connection_state;
         self.transport.received_video_packet_count = self
@@ -271,6 +309,7 @@ impl BrowserViewer {
         self.transport.connection_state = "closed".into();
         self.transport.local_data_channel_ready = false;
         self.playback_state = "stopped".into();
+        self.timing = ViewerTiming::default();
     }
 }
 
@@ -362,5 +401,68 @@ mod tests {
         viewer.close();
         assert!(viewer.report(connected).is_err());
         assert_eq!(viewer.transport.connection_state, "closed");
+    }
+
+    #[test]
+    fn receiver_timing_validation_is_atomic_and_unavailable_reports_clear_old_values() {
+        let mut viewer = BrowserViewer::new("test".into(), "local".into());
+        let timing = ViewerTiming {
+            video_jitter_buffer_ms: Some(12.5),
+            audio_jitter_buffer_ms: Some(0.0),
+            video_decode_ms: None,
+        };
+        let report = ViewerPlaybackReport {
+            connection_state: "connected".into(),
+            playback_state: "playing".into(),
+            ice_path_kind: "direct".into(),
+            timing,
+            ..Default::default()
+        };
+        viewer.report(report.clone()).unwrap();
+        assert_eq!(viewer.timing, timing);
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1] {
+            for index in 0..3 {
+                let mut invalid = report.clone();
+                match index {
+                    0 => invalid.timing.video_jitter_buffer_ms = Some(value),
+                    1 => invalid.timing.audio_jitter_buffer_ms = Some(value),
+                    _ => invalid.timing.video_decode_ms = Some(value),
+                }
+                invalid.video_frames = 999;
+                assert!(viewer.report(invalid).is_err());
+                assert_eq!(viewer.timing, timing);
+                assert_eq!(viewer.video_frames, 0);
+            }
+        }
+        viewer
+            .report(ViewerPlaybackReport {
+                timing: ViewerTiming::default(),
+                ..report.clone()
+            })
+            .unwrap();
+        assert_eq!(viewer.timing, ViewerTiming::default());
+        viewer.report(report.clone()).unwrap();
+        viewer
+            .report(ViewerPlaybackReport {
+                connection_state: "disconnected".into(),
+                ..report.clone()
+            })
+            .unwrap();
+        assert_eq!(viewer.timing, ViewerTiming::default());
+        viewer.report(report).unwrap();
+        viewer.close();
+        assert_eq!(viewer.timing, ViewerTiming::default());
+    }
+
+    #[test]
+    fn older_reports_without_timing_deserialize_as_unavailable() {
+        let report: ViewerPlaybackReport = serde_json::from_value(serde_json::json!({
+            "connection_state": "connected", "playback_state": "playing", "error": null,
+            "video_packets": 1, "audio_packets": 1, "video_frames": 1, "audio_samples": 1,
+            "bytes_received": 1, "packets_lost": 0, "rtt_ms": null, "ice_path_kind": "direct",
+            "ice_path_summary": "host -> host", "data_channel_ready": true, "stats_reports": 1
+        }))
+        .unwrap();
+        assert_eq!(report.timing, ViewerTiming::default());
     }
 }

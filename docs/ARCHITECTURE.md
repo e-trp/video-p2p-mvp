@@ -56,7 +56,7 @@ Desktop viewer generations reject stale signals/reports after stop, failure, rec
 
 ## State And Diagnostics
 
-Session snapshots combine role/stage, capture catalog/runtime, transport, playback, and recovery guidance. Raw diagnostic counts depend on GUI polling; encoded publication, received RTP, and decoded frame/sample counters describe different pipeline stages.
+Session snapshots combine role/stage, capture catalog/runtime, transport, playback, and recovery guidance. Raw diagnostic counts depend on GUI polling; encoded publication, received RTP, and decoded frame/sample counters describe different pipeline stages. The WebView derives receiver timing from interval differences in WebRTC counters. The app-core viewer validates these optional millisecond measurements and clears them on stop/disconnection; session snapshots carry them to the desktop diagnostics without moving media through IPC.
 
 Desktop production IPC dispatch uses Tauri's blocking task pool. The session mutex still serializes state access, while native window events remain free to run during discovery, worker shutdown, and mutex waits. Responses retain the generated argument/serialization contract, including explicit unknown-command rejection after deferred dispatch. Media continues on the independent capture worker and WebView player.
 

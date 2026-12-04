@@ -9,7 +9,7 @@ use crate::protocol::{
     IceCandidate, PeerAnnouncement, Role, SdpType, SessionDescription, SignalingMessage,
 };
 use crate::signaling::{SignalingConnection, SignalingEvent};
-use crate::viewer::{BrowserViewer, ViewerPlaybackReport, ViewerSignalingBatch};
+use crate::viewer::{BrowserViewer, ViewerPlaybackReport, ViewerSignalingBatch, ViewerTiming};
 use capture_core::{
     AudioBuffer, CapturePermissionState, CaptureSelection, CaptureStreamConfig, CaptureStreamEvent,
     CaptureStreamRuntime, CaptureStreamStatus, VideoFrame, VideoPixelFormat,
@@ -99,6 +99,8 @@ pub struct SessionSnapshot {
     pub viewer_playback_error: Option<String>,
     pub decoded_video_frame_count: u64,
     pub received_audio_sample_count: u64,
+    /// Current receiver timing; unavailable for hosts, stopped viewers, or unsupported counters.
+    pub viewer_timing: ViewerTiming,
     pub last_video_sample_bytes: usize,
     pub last_audio_sample_bytes: usize,
     pub last_video_capture_summary: Option<String>,
@@ -1079,6 +1081,11 @@ impl SessionManager {
                 .browser_viewer
                 .as_ref()
                 .map_or(0, |viewer| viewer.audio_samples),
+            viewer_timing: self
+                .state
+                .browser_viewer
+                .as_ref()
+                .map_or_else(ViewerTiming::default, |viewer| viewer.timing),
             last_video_sample_bytes: transport_snapshot
                 .as_ref()
                 .map(|snapshot| snapshot.last_video_sample_bytes)
@@ -2110,7 +2117,9 @@ mod tests {
 
     #[test]
     fn playback_viewer_relays_signals_and_rejects_stale_or_stopped_callbacks() {
-        use crate::{SdpType, SessionDescription, SignalingMessage, ViewerPlaybackReport};
+        use crate::{
+            SdpType, SessionDescription, SignalingMessage, ViewerPlaybackReport, ViewerTiming,
+        };
         let (mut manager, config_dir) = new_test_manager("playback-viewer");
         let intent = SessionIntent {
             room: "playback".into(),
@@ -2161,6 +2170,11 @@ mod tests {
                     connection_state: "connected".into(),
                     playback_state: "playing".into(),
                     ice_path_kind: "direct".into(),
+                    timing: ViewerTiming {
+                        video_jitter_buffer_ms: Some(15.0),
+                        audio_jitter_buffer_ms: Some(20.0),
+                        video_decode_ms: Some(2.5),
+                    },
                     video_frames: 7,
                     audio_samples: 960,
                     ..Default::default()
@@ -2172,8 +2186,12 @@ mod tests {
         assert_eq!(live.decoded_video_frame_count, 7);
         assert_eq!(live.received_audio_sample_count, 960);
         assert_eq!(live.recovery_state, "healthy");
+        assert_eq!(live.viewer_timing.video_decode_ms, Some(2.5));
+        assert_eq!(live.viewer_timing.video_jitter_buffer_ms, Some(15.0));
+        assert_eq!(live.viewer_timing.audio_jitter_buffer_ms, Some(20.0));
         manager.stop();
         assert_eq!(manager.refresh().stage, SessionStage::Stopped);
+        assert_eq!(manager.snapshot().viewer_timing, ViewerTiming::default());
         assert!(!manager.poll_viewer_signaling(generation).unwrap().active);
         assert!(
             manager
@@ -2190,6 +2208,7 @@ mod tests {
         assert!(manager.poll_viewer_signaling(generation).is_err());
         assert!(manager.send_viewer_signal(generation, answer).is_err());
         assert_eq!(reconnected.decoded_video_frame_count, 0);
+        assert_eq!(reconnected.viewer_timing, ViewerTiming::default());
         assert!(manager.state.webrtc.is_none());
         let generation = reconnected.viewer_generation.unwrap();
         manager

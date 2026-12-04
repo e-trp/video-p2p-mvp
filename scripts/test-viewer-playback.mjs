@@ -110,6 +110,26 @@ try {
     if (player.context?.error && player.context.closed) throw new Error(player.context.error);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  const timingMetrics = [
+    ["video_jitter_buffer_ms", "video", "jitterBufferDelay", "jitterBufferEmittedCount"],
+    ["audio_jitter_buffer_ms", "audio", "jitterBufferDelay", "jitterBufferEmittedCount"],
+    ["video_decode_ms", "video", "totalDecodeTime", "framesDecoded"],
+  ];
+  const rawStats = [...(await player.context.peer.getStats()).values()];
+  const supportedTimings = timingMetrics.filter(([, kind, duration, count]) => rawStats.some((stat) =>
+    stat.type === "inbound-rtp" && !stat.isRemote && (stat.kind ?? stat.mediaType) === kind
+    && Number.isFinite(stat[duration]) && stat[duration] >= 0 && stat[count] > 0)).map(([name]) => name);
+  const timingDeadline = Date.now() + 5000;
+  let timingSnapshot;
+  do {
+    timingSnapshot = await invoke("snapshot");
+    if (supportedTimings.every((name) => Number.isFinite(timingSnapshot.timing?.[name]))) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  } while (Date.now() < timingDeadline);
+  if (!supportedTimings.every((name) => Number.isFinite(timingSnapshot.timing?.[name]) && timingSnapshot.timing[name] >= 0)) {
+    throw new Error("Available receiver timing did not reach the Rust snapshot: " + JSON.stringify(timingSnapshot));
+  }
+  const receiverTiming = { supported: supportedTimings, timing: timingSnapshot.timing };
   let signalingLoss = null;
   if (${signalingDisconnectMode}) {
     const peer = player.context.peer;
@@ -136,12 +156,13 @@ try {
   const pixel = [...drawing.getImageData(32, 18, 1, 1).data];
   const backend = await invoke("snapshot");
   const host = await invoke("host_snapshot");
-  const result = { width: video.videoWidth, height: video.videoHeight, amplitude, pixel, backend, host, state: player.context?.state, signalingLoss };
+  const result = { width: video.videoWidth, height: video.videoHeight, amplitude, pixel, backend, host, state: player.context?.state, signalingLoss, receiverTiming };
   const tracks = player.context.stream.getTracks();
   const peer = player.context.peer;
   await invoke("stop");
   const stoppedSession = await invoke("refresh");
   player.sync(stoppedSession);
+  if (Object.values(stoppedSession.timing).some((value) => value !== null)) throw new Error("Stop retained receiver timing");
   const cleanupDeadline = Date.now() + 1000;
   while ((peer.signalingState !== "closed" || tracks.some((track) => track.readyState !== "ended")) && Date.now() < cleanupDeadline) {
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -248,6 +269,7 @@ try {
     }, 25000);
   }
   assert.equal(result.error, undefined, JSON.stringify(result));
+  console.log("Receiver timing:", JSON.stringify(result.receiverTiming));
   assert.equal(result.width, 64);
   assert.equal(result.height, 36);
   assert.ok(result.pixel[0] > 120 && result.pixel[1] > 30 && result.pixel[2] < 100, `wrong decoded color: ${result.pixel}`);

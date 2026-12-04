@@ -854,6 +854,26 @@
           await audio.close();
         }
       });
+      await check("Receiver interval timings reach the diagnostic table", async () => {
+        assert(mediaReady, "Decoded playback prerequisite failed");
+        const definitions = [
+          ["video_jitter_buffer_ms", "Video Buffer (interval avg)", "video", "jitterBufferDelay", "jitterBufferEmittedCount"],
+          ["audio_jitter_buffer_ms", "Audio Buffer (interval avg)", "audio", "jitterBufferDelay", "jitterBufferEmittedCount"],
+          ["video_decode_ms", "Video Decode (interval avg)", "video", "totalDecodeTime", "framesDecoded"],
+        ];
+        const stats = [...(await peers.at(-1).getStats()).values()];
+        const supported = definitions.filter(([, , kind, duration, count]) => stats.some((stat) =>
+          stat.type === "inbound-rtp" && !stat.isRemote && (stat.kind ?? stat.mediaType) === kind
+          && Number.isFinite(stat[duration]) && stat[duration] >= 0 && stat[count] > 0));
+        await until(async () => {
+          const state = await snapshot();
+          return supported.every(([name]) => Number.isFinite(state.viewer_timing[name]));
+        }, "receiver timing IPC");
+        await refresh();
+        const displayed = Object.fromEntries(definitions.map(([name, label]) => [name, row("capture-runtime", label)]));
+        for (const [name] of supported) assert(/^[0-9]+\.[0-9]ms$/.test(displayed[name]), `Missing timing row: ${name}`);
+        return { supported: supported.map(([name]) => name), displayed, state: await snapshot() };
+      });
       await check("Sound control state and pause/resume", async () => {
         if (!mediaReady) return { qaResult: "BLOCKED", reason: "Visible decoded playback prerequisite failed; trusted gestures remain separate QA" };
         await visibleViewerPlayback();
@@ -874,6 +894,10 @@
         assert(tracks.every((track) => track.readyState === "ended"), "Viewer tracks remain live after Stop");
         assert(peer?.signalingState === "closed", "Stop retained an open browser peer");
         assert(el("viewer-playback-status").textContent.includes("Join a room"), "Stop retains playback status");
+        assert(Object.values((await snapshot()).viewer_timing).every((value) => value === null), "Stop retains receiver timing");
+        for (const label of ["Video Buffer (interval avg)", "Audio Buffer (interval avg)", "Video Decode (interval avg)"]) {
+          assert(row("capture-runtime", label) === "n/a", `Stop retains ${label}`);
+        }
       });
       await check("Reconnect creates a fresh viewer generation", async () => {
         const previousGeneration = (await snapshot()).viewer_generation;

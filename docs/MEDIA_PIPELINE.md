@@ -26,7 +26,9 @@ Every observed connection epoch resets codec state and requests an initial video
 
 Host snapshots expose `encoded_video_frame_count` and `encoded_audio_packet_count`. Rust diagnostic viewer track readers count RTP packets and discard payloads; the CLI command exits after negotiation. The desktop viewer uses WebView WebRTC for decoding/playback and reports received packets, decoded video frames, and received audio samples through a signaling/diagnostics bridge. Video fragmentation means RTP packet counts differ from encoded frame counts. Host senders drain RTCP for interceptors and keyframe recovery. Received RTP is evidence of media delivery, not decoded playback; received audio samples alone do not establish audible output.
 
-Remaining work: measured A/V timing and latency, adaptive bitrate/pacing, weak-network validation, Linux video encoding, and Linux WebView playback QA. See [the viewer guide](VIEWER_PLAYBACK.md) for playback and interoperability tests and [TODO](../todo.md) for completion status. Current fixed defaults and bounded queues are initial backpressure measures. ScreenCaptureKit permission and actual source/audio behavior still require manual desktop QA.
+Receiver snapshots now include optional per-interval jitter-buffer and video-decode durations in milliseconds; [measurement semantics](VIEWER_PLAYBACK.md#receiver-timing-measurements) distinguish these from end-to-end latency. Media remains inside the WebView; only numeric diagnostics cross IPC.
+
+Remaining work: measured A/V timing and end-to-end latency, adaptive bitrate/pacing, weak-network validation, Linux video encoding, and Linux WebView playback QA. See [the viewer guide](VIEWER_PLAYBACK.md) for playback and interoperability tests and [TODO](../todo.md) for completion status. Current fixed defaults and bounded queues are initial backpressure measures. ScreenCaptureKit permission and actual source/audio behavior still require manual desktop QA.
 
 ## Keyframe Recovery
 

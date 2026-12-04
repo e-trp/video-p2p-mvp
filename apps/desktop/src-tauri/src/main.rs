@@ -3,7 +3,7 @@
 use app_core::{
     CaptureCatalogSnapshot, SessionIntent, SessionManager, SessionMode, SessionSnapshot,
     SessionStage, SessionTransport, ViewerPlaybackReport, ViewerSignal, ViewerSignalingBatch,
-    parse_ice_server_entries,
+    ViewerTiming, parse_ice_server_entries,
 };
 use serde::Serialize;
 use std::sync::Mutex;
@@ -67,6 +67,7 @@ struct SessionView {
     viewer_playback_error: Option<String>,
     decoded_video_frame_count: u64,
     received_audio_sample_count: u64,
+    viewer_timing: ViewerTiming,
     last_video_sample_bytes: usize,
     last_audio_sample_bytes: usize,
     last_video_capture_summary: Option<String>,
@@ -593,6 +594,7 @@ fn map_snapshot(snapshot: SessionSnapshot) -> SessionView {
         viewer_playback_error: snapshot.viewer_playback_error,
         decoded_video_frame_count: snapshot.decoded_video_frame_count,
         received_audio_sample_count: snapshot.received_audio_sample_count,
+        viewer_timing: snapshot.viewer_timing,
         last_video_sample_bytes: snapshot.last_video_sample_bytes,
         last_audio_sample_bytes: snapshot.last_audio_sample_bytes,
         last_video_capture_summary: snapshot.last_video_capture_summary,

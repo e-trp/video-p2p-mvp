@@ -22,6 +22,16 @@ The **Capture Runtime** table includes both host and viewer counters. In viewer 
 
 **Refresh** or **Auto Refresh** updates the diagnostic tables. With Auto Refresh disabled, those tables retain their last snapshot while the player status continues receiving fresh frame counts. A zero in a stale table does not establish a stalled stream; refresh it and inspect moving pixels and the live player status. Some WebKitGTK versions omit `totalSamplesReceived`, so **Received Audio Samples** can remain zero even when decoded audio is present. Use actual audio/PCM evidence, not that optional counter alone. Increasing RTP with persistent zero decoded video after refresh is a separate failure and remains part of [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer).
 
+## Receiver Timing Measurements
+
+**Video Buffer (interval avg)** and **Audio Buffer (interval avg)** show the mean jitter-buffer residence time of newly emitted frames/samples. **Video Decode (interval avg)** shows mean processing time of newly decoded frames. All three use milliseconds and the latest statistics interval (normally about one second); diagnostic tables still follow Refresh/Auto Refresh.
+
+The browser reports cumulative durations in seconds. For each stable inbound stream, the player divides the duration increase by the corresponding emitted-sample or decoded-frame increase, then converts to milliseconds. Multiple supported streams are weighted by their new media counts. See the [WebRTC statistics definitions](https://www.w3.org/TR/webrtc-stats/#dom-rtcinboundrtpstreamstats-jitterbufferdelay).
+
+The first sample, missing/invalid counters, stream identity or counter resets, and intervals without new media yield `n/a`. A measured zero remains `0.0ms`. Disconnection, Stop and a replacement viewer clear the timing baseline; malformed negative/non-finite IPC values are rejected without changing the last valid report. Older clients can omit timing entirely.
+
+These measurements describe receiver processing only. They do not measure network transit, capture/encoding, display presentation, or A/V skew. Do not add them to RTT and label the result end-to-end latency. Sender/receiver clock mapping, capture/playout correlation and actual-source measurements remain open under M1-F1. The [focused timing verification](qa/M1-F1-receiver-timing.md) records portable, browser and real Tauri results.
+
 ## Signaling And Lifecycle
 
 `SessionManager::start_playback_viewer` creates a signaling adapter instead of a second Rust PeerConnection. Its offer/ICE queue is bounded at 128 messages. The desktop receives host offers and ICE through `viewer_poll_signals`, sends browser answers/local ICE through `viewer_send_signal`, and reports connection/playback metrics through `viewer_report_playback`.

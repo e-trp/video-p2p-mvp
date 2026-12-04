@@ -31,6 +31,7 @@ export class ViewerPlayer {
       pendingIce: [], localIce: [], answerSent: false, outgoing: Promise.resolve(),
       state: "waiting", error: null, lastStats: 0, report: null, dataReady: false,
       timer: null, wake: null,
+      timingHistory: new Map(),
     };
     this.context = context;
     this.video.muted = true;
@@ -101,6 +102,7 @@ export class ViewerPlayer {
     }
     context.pendingIce.length = 0;
     context.localIce.length = 0;
+    context.timingHistory.clear();
   }
 
   stop() {
@@ -260,7 +262,53 @@ function emptyReport() {
     video_packets: 0, audio_packets: 0, video_frames: 0, audio_samples: 0,
     bytes_received: 0, packets_lost: 0, rtt_ms: null, ice_path_kind: "unknown",
     ice_path_summary: "candidate pair not selected yet", data_channel_ready: false, stats_reports: 0,
+    timing: emptyTiming(),
   };
+}
+
+function emptyTiming() {
+  return { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null };
+}
+
+// Cumulative WebRTC durations are seconds. Difference matching per-stream counters
+// to describe only newly emitted samples/decoded frames, never a stale lifetime average.
+function collectTiming(stats, peer, context) {
+  const previous = context.timingHistory ?? new Map();
+  const current = new Map();
+  context.timingHistory = current;
+  const result = emptyTiming();
+  if (peer.connectionState !== "connected") return result;
+  const metrics = [
+    ["video_jitter_buffer_ms", "video", "jitterBufferDelay", "jitterBufferEmittedCount"],
+    ["audio_jitter_buffer_ms", "audio", "jitterBufferDelay", "jitterBufferEmittedCount"],
+    ["video_decode_ms", "video", "totalDecodeTime", "framesDecoded"],
+  ];
+  for (const [id, stat] of stats) {
+    if (stat.type === "inbound-rtp" && !stat.isRemote && ["audio", "video"].includes(stat.kind ?? stat.mediaType)) {
+      current.set(id, { ...stat });
+    }
+  }
+  for (const [name, kind, duration, count] of metrics) {
+    let seconds = 0;
+    let emitted = 0;
+    for (const [id, stat] of current) {
+      const before = previous.get(id);
+      if ((stat.kind ?? stat.mediaType) !== kind || !before
+          || (before.kind ?? before.mediaType) !== kind || before.ssrc !== stat.ssrc
+          || !Number.isFinite(stat.timestamp) || !Number.isFinite(before.timestamp)
+          || stat.timestamp <= before.timestamp) continue;
+      if (![before[duration], stat[duration]].every((value) => Number.isFinite(value) && value >= 0)
+          || ![before[count], stat[count]].every((value) => Number.isSafeInteger(value) && value >= 0)) continue;
+      const durationDelta = stat[duration] - before[duration];
+      const countDelta = stat[count] - before[count];
+      if (durationDelta < 0 || countDelta <= 0) continue;
+      seconds += durationDelta;
+      emitted += countDelta;
+    }
+    const milliseconds = seconds / emitted * 1000;
+    if (Number.isFinite(milliseconds)) result[name] = milliseconds;
+  }
+  return result;
 }
 
 export function collectReport(stats, peer, video, context) {
@@ -268,6 +316,7 @@ export function collectReport(stats, peer, video, context) {
   const result = { ...emptyReport(), connection_state: peer.connectionState ?? "new",
     playback_state: playback.state, error: playback.error, data_channel_ready: context.dataReady,
     stats_reports: stats.size };
+  result.timing = collectTiming(stats, peer, context);
   let selectedPair = null;
   for (const stat of stats.values()) {
     if (stat.type === "inbound-rtp" && !stat.isRemote) {

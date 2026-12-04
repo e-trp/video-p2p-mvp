@@ -299,3 +299,70 @@ test("WebRTC stats report decoded video, received audio samples and the selected
   assert.equal(result.bytes_received, 1300);
   assert.equal(result.packets_lost, 1);
 });
+
+function timingSampler() {
+  const context = { state: "playing", error: null, dataReady: true };
+  const peer = new Peer();
+  return (entries, connection = "connected") => {
+    peer.connectionState = connection;
+    return collectReport(new Map(entries), peer, new Video(), context).timing;
+  };
+}
+const videoStats = (timestamp, frames, duration) => ({
+  type: "inbound-rtp", kind: "video", timestamp, ssrc: 1,
+  framesDecoded: frames, totalDecodeTime: duration,
+  jitterBufferEmittedCount: frames, jitterBufferDelay: duration * 2,
+});
+const noTiming = { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null };
+
+test("receiver timings use per-interval weighted averages in milliseconds", () => {
+  const sample = timingSampler();
+  const entries = (time, first, second, audioCount, audioDelay) => [
+    ["video1", videoStats(time, ...first)], ["video2", { ...videoStats(time, ...second), ssrc: 2 }],
+    ["audio", { type: "inbound-rtp", mediaType: "audio", timestamp: time,
+      jitterBufferDelay: audioDelay, jitterBufferEmittedCount: audioCount }],
+    ["remote", { ...videoStats(time, 10000, 10000), isRemote: true }],
+  ];
+  assert.deepEqual(sample(entries(1000, [100, 10], [5, 1], 48000, 100)), noTiming);
+  // New video: 4 frames / 0.125 seconds, plus 12 frames / 0.375 seconds.
+  const measured = sample(entries(2000, [104, 10.125], [17, 1.375], 96000, 1300));
+  assert.deepEqual(measured, { video_decode_ms: 31.25, video_jitter_buffer_ms: 62.5, audio_jitter_buffer_ms: 25 });
+  assert.deepEqual(sample(entries(3000, [104, 10.125], [17, 1.375], 96000, 1300)), noTiming,
+    "An interval without media must not retain the previous measurement");
+});
+
+test("receiver timing treats absent, invalid and reset counters as unavailable", () => {
+  for (const invalid of [undefined, null, NaN, Infinity, -1, "1"]) {
+    const sample = timingSampler();
+    sample([["video", videoStats(1000, 10, 1)]]);
+    const broken = { ...videoStats(2000, 20, 2), totalDecodeTime: invalid, jitterBufferDelay: invalid };
+    assert.deepEqual(sample([["video", broken]]), noTiming);
+    assert.deepEqual(sample([["video", videoStats(3000, 30, 3)]]), noTiming, "Missing data needs a new baseline");
+  }
+  for (const field of ["framesDecoded", "jitterBufferEmittedCount"]) {
+    for (const invalid of [null, 1.5, Infinity, -1, Number.MAX_SAFE_INTEGER + 1]) {
+      const sample = timingSampler();
+      sample([["video", videoStats(1000, 10, 1)]]);
+      const measured = sample([["video", { ...videoStats(2000, 20, 2), [field]: invalid }]]);
+      assert.equal(measured[field === "framesDecoded" ? "video_decode_ms" : "video_jitter_buffer_ms"], null);
+    }
+  }
+  const sample = timingSampler();
+  sample([["video", videoStats(1000, 100, 10)]]);
+  assert.deepEqual(sample([["video", videoStats(2000, 1, 0.5)]]), noTiming);
+  assert.equal(sample([["video", videoStats(3000, 2, 0.5)]]).video_decode_ms, 0, "A measured zero is valid");
+  assert.deepEqual(sample([["video", videoStats(3000, 3, 0.75)]]), noTiming, "Repeated timestamps are not a new interval");
+  assert.deepEqual(sample([["video", videoStats(2500, 4, 1)]]), noTiming, "Timestamp rollback needs a new baseline");
+});
+
+test("new streams and connection epochs do not inherit receiver timings", () => {
+  const sample = timingSampler();
+  sample([["video", videoStats(1000, 10, 1)]]);
+  assert.deepEqual(sample([["video", { ...videoStats(2000, 20, 2), ssrc: 2 }]]), noTiming);
+  assert.deepEqual(sample([]), noTiming);
+  assert.deepEqual(sample([["video", videoStats(3000, 30, 3)]]), noTiming, "Removed streams lose their baselines");
+  assert.equal(sample([["video", videoStats(4000, 40, 4)]]).video_decode_ms, 100);
+  assert.deepEqual(sample([["video", videoStats(5000, 50, 5)]], "disconnected"), noTiming);
+  assert.deepEqual(sample([["video", videoStats(6000, 60, 6)]]), noTiming);
+  assert.deepEqual(timingSampler()([["video", videoStats(7000, 70, 7)]]), noTiming, "A replacement viewer starts without timings");
+});

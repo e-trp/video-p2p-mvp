@@ -104,6 +104,8 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 
 - [ ] **BASE-DESKTOP-CONTROLS / BUG-028:** The Debian installer now packages a private WebRTC-enabled engine, and the player attaches populated streams so incoming tracks become visible. Focused Mac-to-Debian pixel/PCM/mute/Stop checks pass; [package QA](docs/qa/BUG-028-bundled-runtime.md) records final moving-pixel/PCM checks, ordinary extracted-package initial playback/Stop and the Refresh counter check. Ordinary-client Reconnect remains unresolved; the user deferred its foreground-controlled recheck. The new hosted workflow remains unexecuted. On December 4 the user paused further verification and requested feature work outside the bug queue; outstanding acceptance remains open. System-WebKit source builds remain unsupported on the tested Debian engine. No new feature ID or release checkpoint is completed.
 
+- [ ] **M1-F1:** Receiver interval timing is implemented through browser statistics, validated Rust reports and desktop diagnostics. Jitter-buffer/video-decode averages are distinct from capture-to-render latency. Clock mapping, capture/playout correlation, A/V skew and actual-source acceptance remain incomplete; see [timing semantics](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements). The [focused verification](docs/qa/M1-F1-receiver-timing.md) passes portable, browser and real Tauri Viewer checks. This implementation slice does not advance the feature counter.
+
 - [ ] **M7-F1:** Manual macOS arm64/Intel and Debian amd64 installer workflow, checksum/provenance retention and optional existing-tag draft Release are implemented. Mandatory Debian media dependencies and built-package validation are implemented; [BUG-030 closure](docs/BUGS.md#bug-030-debian-package-omits-media-plugin-dependencies) records package-manager verification. Hosted matrix execution and package installation/media acceptance remain open; see [distribution](docs/DISTRIBUTION.md) and [task QA](docs/qa/distribution-0.1.0-2da6be6.md). This user-requested packaging slice does not complete M7 or advance the feature counter; current bugs remain unresolved.
 
 | Outcome | Existing implementation | Required completion |
@@ -158,6 +160,7 @@ Every block ends with the [full-project QA/version gate](docs/QA_CHECKLIST.md#fu
 ### M1 — Measurable macOS Streaming and Media Controls
 
 - [ ] **M1-F1:** A/V sync monitoring and capture-to-render latency instrumentation with explicit units, diagnostics, and measurements on actual media; browser playout already exists, skew measurement does not.
+  Implementation slices: receiver jitter-buffer/decode interval measurements through browser reports, validated IPC and UI first; capture/playout timestamp correlation, clock mapping and A/V skew next. Actual end-to-end measurements and the feature acceptance gate remain separate. This split preserves M1-F1 as one incomplete feature ID.
 - [ ] **M1-F2:** Quality/FPS/resolution/bitrate presets applied through UI and backend configuration, with validation and persisted settings; current defaults are fixed in the backend.
 - [ ] **M1-F3:** Audio-routing settings and supported-source behavior with clear platform limitations; preserve existing Include Audio behavior.
 
