@@ -59,6 +59,8 @@ README, architecture, macOS capture, media/viewer guides, QA checklist and TODO 
 
 All four browser probes record `offered=true` and `accepted=true`, but their retained frame metadata omits `captureTime`. These short runs establish negotiation and playback compatibility, not later capture-estimate availability or accuracy. The next M1-F1 step must validate receiver clock convergence and frame correlation before adding a capture-to-display diagnostic; missing browser metadata must remain unavailable.
 
+The subsequent [receive-only clock-exchange slice](M1-F1-clock-sync.md) adds RRTR/DLRR feedback and longer browser availability checks. It enables frame capture estimates in the tested browsers while leaving their clock domain, source correlation and actual latency acceptance open.
+
 Final documentation edits record verification only and leave the tested code/configuration unchanged. Probe and GUI runners report successful owned-process cleanup. No release bundle was produced.
 
 On December 7, both target directories were confirmed local to this repository. `cargo clean` and `cargo clean --manifest-path apps/desktop/src-tauri/Cargo.toml` completed successfully; both target directories are absent. Registry/download caches, source files and user preferences were preserved.

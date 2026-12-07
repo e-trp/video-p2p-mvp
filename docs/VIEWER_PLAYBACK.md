@@ -34,6 +34,8 @@ The first sample, missing/invalid counters, stream identity or counter resets, a
 
 These measurements describe receiver processing and estimated presentation only. They do not measure network transit, capture/encoding, physical display latency, or A/V skew. Do not add them to RTT and label the result end-to-end latency. Sender/receiver clock mapping, capture/playout correlation and actual-source measurements remain open under M1-F1. The [interval verification](qa/M1-F1-receiver-timing.md) and [frame-presentation verification](qa/M1-F1-frame-timing.md) record their separate acceptance. The sender now carries optional [absolute source timestamps](MEDIA_PIPELINE.md#absolute-source-timestamps) in negotiated RTP metadata. Browser `captureTime` is still deliberately unused in production diagnostics: fallback/interpolation and cross-machine clock mapping must be validated before labeling it actual capture latency.
 
+The sender now supports [receive-only RTCP clock exchange](MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange). The dedicated probe verifies repeated audio/video round trips and the appearance of frame capture estimates. This does not certify their clock domain or source correlation; the [clock-exchange record](qa/M1-F1-clock-sync.md) records the remaining limitations.
+
 ## Signaling And Lifecycle
 
 `SessionManager::start_playback_viewer` creates a signaling adapter instead of a second Rust PeerConnection. Its offer/ICE queue is bounded at 128 messages. The desktop receives host offers and ICE through `viewer_poll_signals`, sends browser answers/local ICE through `viewer_send_signal`, and reports connection/playback metrics through `viewer_report_playback`.
@@ -84,6 +86,15 @@ Optional Chromium interoperability check with installed Chrome:
 ```bash
 node scripts/test-viewer-playback.mjs --chrome
 ```
+
+To additionally wait for two sender reports and two RTCP RTT measurements for each media kind, plus at least three frame callbacks carrying a finite capture estimate:
+
+```bash
+node scripts/test-viewer-playback.mjs --clock-sync
+node scripts/test-viewer-playback.mjs --chrome --clock-sync
+```
+
+This mode allows up to 12 seconds after initial playback for clock-exchange evidence. It requires the host's `rrtr` offer and actual round trips, and retains answer feedback lines, per-kind report/RTT counts, callback metadata and the count of capture estimates later than packet receipt. Chrome can send RRTR without echoing it in its receive-only answer, so that echo is not an acceptance criterion. The probe verifies availability only; even a finite estimate with increasing counts may have the wrong time origin or represent RTP/send-time interpolation. Production diagnostics continue to omit capture-to-display latency. Missing support fails this explicit probe without changing normal playback's optional-metadata behavior.
 
 Probe cleanup requests Chrome's `Browser.close`, allows three seconds for graceful exit, then stops any remaining private process groups with SIGTERM (three seconds) and SIGKILL (three seconds). Other probe children skip the initial grace period. A failed spawn owns no group. Temporary files are removed only after successful playback and all owned groups stop; transient removal errors receive at most five retries with 100–500 ms delays. Persistent errors fail the command with the scratch path and original cause, preserving remaining evidence. A passing playback message is followed by a separate cleanup confirmation; both must succeed. Portable regressions cover a controlled late profile write, helper shutdown and failure boundaries; see [BUG-020 closure](BUGS.md#bug-020-chrome-probe-profile-cleanup-fails-with-enotempty). These checks do not identify the writer in the historical Chrome failure.
 

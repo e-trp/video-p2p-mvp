@@ -22,9 +22,17 @@ Raw and encoded video/audio carry optional `capture_time_unix_micros`: the sourc
 
 The macOS bridge [maps the CoreMedia host clock](MACOS_CAPTURE.md#samples-and-lifecycle) before queueing the sample. Transport offers the experimental [Absolute Capture Time RTP extension](https://webrtc.github.io/webrtc-org/experiments/rtp-hdrext/abs-capture-time/) for H.264 and Opus. When the peer accepts it and a source timestamp is available, each RTP fragment carries the same eight-byte NTP UQ32.32 timestamp. Capture and RTCP use the same sender system clock, so the optional capture-clock offset is omitted. NTP seconds wrap at the 2036 era boundary. Missing metadata or a peer declining the extension preserves media publication without adding a capture-time header.
 
-This carries source-time information; RTP media timestamps still advance from sample durations and RTCP generation is unchanged. Browser clock-offset estimation, fallback/interpolation behavior, wall-clock steps, A/V playout correlation and actual-source end-to-end acceptance remain unverified. A `requestVideoFrameCallback` capture estimate alone does not prove that the browser used this extension. Do not label it measured capture-to-render latency yet. See [the timestamp verification record](qa/M1-F1-capture-time.md).
+This carries source-time information; RTP media timestamps still advance from sample durations and RTCP sender-report generation is unchanged. Browser clock-offset accuracy, fallback/interpolation behavior, wall-clock steps, A/V playout correlation and actual-source end-to-end acceptance remain unverified. A `requestVideoFrameCallback` capture estimate alone does not prove that the browser used this extension. Do not label it measured capture-to-render latency yet. See [the timestamp verification record](qa/M1-F1-capture-time.md).
 
 Compatibility: Rust callers constructing raw/encoded sample structs must supply the new optional field (`None` for an unmapped source). No Tauri IPC schema, dependency, lockfile or package version changes are required. Existing RTP receivers can decline the optional extension.
+
+## Receive-Only RTCP Clock Exchange
+
+H.264 and Opus advertise `rrtr` feedback. Each native sender answers Receiver Reference Time Reports with DLRR blocks over SRTCP, following [RFC 3611 sections 4.4–4.5](https://www.rfc-editor.org/rfc/rfc3611.html#section-4.4). This lets a receive-only browser measure RTCP round trips and start its sender/receiver clock estimate without sending media. ICE RTT alone does not establish that exchange.
+
+The reply echoes the receiver SSRC and middle 32 NTP bits. Processing delay uses monotonic elapsed time from the application's RTCP read in unsigned 16.16 seconds; time spent queued below that boundary remains part of the receiver's RTT estimate. A sender retains one reference and sends at most one reply per second. Duplicate/unavailable references, unrelated RTCP, invalid elapsed time and unrepresentable delay produce no reply. Responses are best effort; a later new reference can retry a failed write. No capture data, UI polling, additional background timer or new dependency is involved. Existing media sender tasks drain RTCP and release with their peer runtime; state locks are released before network writes.
+
+The [clock-exchange verification](qa/M1-F1-clock-sync.md) checks both media kinds, optional browser frame estimates, decoded pixels/PCM and Stop. Estimate availability is separate from accuracy: current WKWebView and Chrome observations cannot yet be used as verified capture-to-display latency.
 
 ## Continuous Publication
 

@@ -4,6 +4,7 @@ use interceptor::registry::Registry;
 use media::Sample;
 use media_codec::{EncodedAudioPacket, EncodedVideoFrame, H264_FMTP};
 mod capture_time;
+mod clock_sync;
 mod keyframe;
 use keyframe::KeyframeRecovery;
 use std::collections::HashMap;
@@ -236,6 +237,13 @@ impl TransportSession {
                         None,
                     )
                     .map_err(map_webrtc_error)?;
+                media_engine.register_feedback(
+                    RTCPFeedback {
+                        typ: "rrtr".into(),
+                        parameter: String::new(),
+                    },
+                    kind,
+                );
             }
 
             let mut registry = Registry::new();
@@ -853,19 +861,45 @@ fn attach_local_media_tracks(
             .first()
             .ok_or_else(|| TransportError("video sender has no RTP encoding".into()))?
             .ssrc;
-        let feedback_state = shared.clone();
-        tokio::spawn(async move {
-            while let Ok((packets, _)) = video_sender.read_rtcp().await {
-                let mut shared = feedback_state.lock().expect("transport state poisoned");
-                if shared.connection_state == "connected" {
-                    for packet in packets {
-                        shared.keyframes.observe(packet.as_ref(), video_ssrc);
+        let audio_ssrc = audio_sender
+            .get_parameters()
+            .await
+            .encodings
+            .first()
+            .ok_or_else(|| TransportError("audio sender has no RTP encoding".into()))?
+            .ssrc;
+        for (sender, ssrc, is_video) in [
+            (video_sender, video_ssrc, true),
+            (audio_sender, audio_ssrc, false),
+        ] {
+            let feedback_state = shared.clone();
+            let peer = Arc::downgrade(peer_connection);
+            tokio::spawn(async move {
+                let mut clock_sync = clock_sync::ClockSyncResponder::default();
+                while let Ok((packets, _)) = sender.read_rtcp().await {
+                    let received = Instant::now();
+                    {
+                        let mut shared = feedback_state.lock().expect("transport state poisoned");
+                        if shared.connection_state != "connected" {
+                            clock_sync = clock_sync::ClockSyncResponder::default();
+                            continue;
+                        }
+                        if is_video {
+                            for packet in &packets {
+                                shared.keyframes.observe(packet.as_ref(), ssrc);
+                            }
+                        }
+                    }
+                    let Some(peer) = peer.upgrade() else { break };
+                    if let Some(reply) = clock_sync.reply(&packets, ssrc, received, Instant::now())
+                    {
+                        // Optional clock feedback is best effort, like sender reports.
+                        // No state lock crosses I/O; the next RRTR can retry a failure.
+                        let _ = peer.write_rtcp(&[Box::new(reply)]).await;
                     }
                 }
-            }
-        });
-        // Keep draining audio RTCP so the existing report/NACK interceptors can run.
-        tokio::spawn(async move { while audio_sender.read_rtcp().await.is_ok() {} });
+            });
+        }
         Ok::<(), TransportError>(())
     })?;
 
@@ -1373,6 +1407,8 @@ mod tests {
         assert!(sdp.contains("opus/48000/2"));
         assert!(sdp.contains("a=rtcp-fb:102 nack pli"));
         assert!(sdp.contains("a=rtcp-fb:102 ccm fir"));
+        assert!(sdp.contains("a=rtcp-fb:102 rrtr"));
+        assert!(sdp.contains("a=rtcp-fb:111 rrtr"));
         let publisher = session.encoded_publisher().unwrap();
         assert!(!publisher.is_connected());
         let mut video = EncodedVideoFrame {

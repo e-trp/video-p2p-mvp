@@ -15,6 +15,7 @@ const root = resolve(import.meta.dirname, "..");
 const chromeMode = process.argv.includes("--chrome") || process.env.VIEWER_TEST_BROWSER === "chrome";
 const recoveryMode = process.argv.includes("--keyframe-recovery");
 const signalingDisconnectMode = process.argv.includes("--signaling-disconnect");
+const clockSyncMode = process.argv.includes("--clock-sync");
 const browserStartupDelayMs = Number(process.env.VIEWER_TEST_BROWSER_STARTUP_DELAY_MS ?? 0);
 if (!Number.isSafeInteger(browserStartupDelayMs) || browserStartupDelayMs < 0 || browserStartupDelayMs > 60000) {
   throw new Error("VIEWER_TEST_BROWSER_STARTUP_DELAY_MS must be an integer between 0 and 60000");
@@ -90,10 +91,15 @@ const player = new ViewerPlayer({ video, invoke, peerFactory: (config) => {
   };
   return peer;
 } });
-const frameEvidence = { callbackApi: typeof video.requestVideoFrameCallback === "function", callbacks: 0, last: null };
+const frameEvidence = { callbackApi: typeof video.requestVideoFrameCallback === "function", callbacks: 0,
+  captureCallbacks: 0, captureAfterReceive: 0, last: null };
 let frameHandle = null;
 function observeFrame(_now, metadata) {
   frameEvidence.callbacks++;
+  if (Number.isFinite(metadata.captureTime)) {
+    frameEvidence.captureCallbacks++;
+    if (Number.isFinite(metadata.receiveTime) && metadata.captureTime > metadata.receiveTime) frameEvidence.captureAfterReceive++;
+  }
   frameEvidence.last = { receiveTime: metadata.receiveTime, presentationTime: metadata.presentationTime,
     expectedDisplayTime: metadata.expectedDisplayTime, presentedFrames: metadata.presentedFrames,
     captureTime: metadata.captureTime };
@@ -122,6 +128,25 @@ try {
     if (player.context?.report?.video_frames > 3 && video.videoWidth === 64 && amplitude > 0.001) break;
     if (player.context?.error && player.context.closed) throw new Error(player.context.error);
     await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  // Receive-only clock mapping needs RTCP XR round trips plus sender reports.
+  // Its capture estimate is deliberately not treated as verified source time.
+  const remoteClockReports = (stats) => [...stats.values()]
+    .filter((stat) => stat.type === "remote-outbound-rtp")
+    .map(({ kind, mediaType, ssrc, reportsSent, roundTripTimeMeasurements, roundTripTime }) =>
+      ({ kind: kind ?? mediaType, ssrc, reportsSent, roundTripTimeMeasurements, roundTripTime }));
+  const clockExchangeReady = (reports) => ["video", "audio"].every((kind) => reports.some((stat) =>
+    stat.kind === kind && stat.reportsSent >= 2 && stat.roundTripTimeMeasurements >= 2
+    && Number.isFinite(stat.roundTripTime) && stat.roundTripTime >= 0)) && frameEvidence.captureCallbacks >= 3;
+  if (${clockSyncMode}) {
+    const deadline = Date.now() + 12000;
+    let reports;
+    do {
+      reports = remoteClockReports(await player.context.peer.getStats());
+      if (clockExchangeReady(reports)) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (Date.now() < deadline);
+    if (!clockExchangeReady(reports)) throw new Error("RTCP round trips/frame estimates unavailable: " + JSON.stringify({ reports, frameEvidence }));
   }
   const timingMetrics = [
     ["video_jitter_buffer_ms", "video", "jitterBufferDelay", "jitterBufferEmittedCount"],
@@ -155,8 +180,19 @@ try {
     accepted: player.context.peer.localDescription.sdp.includes(captureTimeUri),
   };
   if (!captureTimeNegotiation.offered) throw new Error("Synthetic host did not offer capture-time metadata");
+  const clockSync = {
+    rrtrOffered: player.context.peer.remoteDescription.sdp.includes(" rrtr"),
+    answerFeedback: player.context.peer.localDescription.sdp.split(String.fromCharCode(10))
+      .map((line) => line.trim()).filter((line) => line.startsWith("a=rtcp-fb:") || line.startsWith("a=rtcp-xr:")),
+    reports: remoteClockReports(rawStats),
+  };
+  // Chrome can send RRTR without echoing it in its receive-only answer. Require
+  // the offered support and actual round trips above, not a particular SDP echo.
+  if (!clockSync.rrtrOffered) {
+    throw new Error("Synthetic host did not offer RTCP RRTR: " + JSON.stringify(clockSync));
+  }
   const receiverTiming = { supported: supportedTimings, timing: timingSnapshot.timing,
-    frameEvidence: structuredClone(frameEvidence), captureTimeNegotiation };
+    frameEvidence: structuredClone(frameEvidence), captureTimeNegotiation, clockSync };
   let signalingLoss = null;
   if (${signalingDisconnectMode}) {
     const peer = player.context.peer;
@@ -261,7 +297,7 @@ try {
     execFileSync("xcrun", ["clang", "-fobjc-arc", "-fblocks", "-Wall", "-Wextra", "-Werror", "-framework", "Cocoa", "-framework", "WebKit", resolve(root, "scripts/viewer-webkit-probe.m"), "-o", binary]);
     const webview = child(binary, [url]);
     createInterface({ input: webview.stdout }).on("line", (line) => { result = JSON.parse(line); });
-    await until(() => result || webview.exitCode !== null, 25000);
+    await until(() => result || webview.exitCode !== null, clockSyncMode ? 40000 : 25000);
     assert.ok(result, `WKWebView did not return a result\n${logs}`);
   } else {
     const chrome = process.env.VIEWER_TEST_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -293,7 +329,7 @@ try {
       const value = await cdp("Runtime.evaluate", { expression: "window.probeResult", returnByValue: true }, sessionId);
       result = value.result?.value;
       return result;
-    }, 25000);
+    }, clockSyncMode ? 40000 : 25000);
   }
   assert.equal(result.error, undefined, JSON.stringify(result));
   console.log("Receiver timing:", JSON.stringify(result.receiverTiming));
@@ -321,10 +357,10 @@ try {
     assert.ok(loss.after.audio_samples > loss.before.audio_samples + 48000, "audio reception stopped after signaling EOF");
     assert.ok(loss.amplitude > 0.001, "decoded audio became silent after signaling EOF");
   }
-  console.log(`${chromeMode ? "Chrome" : "WKWebView"} playback passed: ${result.width}x${result.height}, ${result.backend.video_frames} decoded frames, ${result.backend.audio_samples} audio samples; stop released media.${recoveryMode ? " Browser RTCP keyframe recovery verified." : ""}${signalingDisconnectMode ? " Signaling EOF detected while video/audio continued on the same peer." : ""}`);
+  console.log(`${chromeMode ? "Chrome" : "WKWebView"} playback passed: ${result.width}x${result.height}, ${result.backend.video_frames} decoded frames, ${result.backend.audio_samples} audio samples; stop released media.${clockSyncMode ? " Receive-only RTCP clock exchange and frame-estimate availability verified." : ""}${recoveryMode ? " Browser RTCP keyframe recovery verified." : ""}${signalingDisconnectMode ? " Signaling EOF detected while video/audio continued on the same peer." : ""}`);
 } catch (error) {
   playbackError = error;
-  console.error(JSON.stringify({ browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, browserStartupDelayMs,
+  console.error(JSON.stringify({ browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, clockSyncMode, browserStartupDelayMs,
     hostExitCode: host?.exitCode ?? null, hostSignal: host?.signalCode ?? null, result, logs }, null, 2));
 } finally {
   const cleanupErrors = [];
@@ -346,7 +382,7 @@ try {
   }
   if (playbackError || cleanupErrors.length) {
     const report = {
-      browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, browserStartupDelayMs,
+      browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, clockSyncMode, browserStartupDelayMs,
       initialEnvironment, failureEnvironment: probeEnvironmentSnapshot(),
       children: children.map((child) => ({
         pid: child.pid ?? null, executable: child.spawnfile, exitCode: child.exitCode, signalCode: child.signalCode,
