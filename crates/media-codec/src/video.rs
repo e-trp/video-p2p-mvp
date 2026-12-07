@@ -200,6 +200,7 @@ mod ffi {
                 width: self.dimensions.0,
                 height: self.dimensions.1,
                 timestamp_micros: frame.timestamp_micros,
+                capture_time_unix_micros: frame.capture_time_unix_micros,
                 duration,
                 keyframe,
             }))
@@ -237,6 +238,7 @@ mod tests {
             width,
             height,
             timestamp_micros: pts,
+            capture_time_unix_micros: None,
             bytes: [32, 64, 192, 255].repeat((width * height) as usize),
         }
     }
@@ -259,11 +261,14 @@ mod tests {
     #[test]
     fn actual_h264_encoder_outputs_parameter_sets_idr_and_increasing_pts() {
         let mut encoder = H264Encoder::new(VideoEncoderSettings::default()).unwrap();
-        let encoded = encoder
-            .encode(&frame(63, 35, 1_000_000), true)
-            .unwrap()
-            .unwrap();
+        let mut source = frame(63, 35, 1_000_000);
+        source.capture_time_unix_micros = Some(1_700_000_000_000_000);
+        let encoded = encoder.encode(&source, true).unwrap().unwrap();
         assert!(encoded.keyframe);
+        assert_eq!(
+            encoded.capture_time_unix_micros,
+            source.capture_time_unix_micros
+        );
         assert_eq!((encoded.width, encoded.height), (64, 36));
         let nal_types: Vec<u8> = encoded
             .bytes
@@ -289,6 +294,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!next.keyframe);
+        assert_eq!(next.capture_time_unix_micros, None);
         assert_eq!(next.duration, Duration::from_micros(33_333));
         assert!(encoder.encode(&frame(63, 35, 1_033_333), false).is_err());
         let requested = encoder

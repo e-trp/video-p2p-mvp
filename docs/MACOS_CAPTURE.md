@@ -30,7 +30,7 @@ Video is packed BGRA8; the bridge removes pixel-buffer row padding and ignores n
 
 Audio is configured for 48 kHz stereo on macOS 13+. Both planar and interleaved float32 CoreMedia buffers are normalized to interleaved `AudioBuffer.samples`. The stream excludes the capturing process's audio. Audio filtering is application-level: selecting a window can include sound from other windows of its owning application ([Apple WWDC22](https://developer.apple.com/videos/play/wwdc2022/10155/)). The [BUG-014 closure](BUGS.md#bug-014-concurrent-audio-fixture-does-not-establish-source-isolation) checks window/application isolation on the recorded macOS build; other applications, routing and protected content still need manual testing. No microphone capture is performed.
 
-Both sample types preserve CoreMedia presentation timestamps in microseconds. The native queue retains the latest video frame and up to 32 audio buffers. A dedicated worker drains this queue roughly every 5 ms, encodes media, and publishes to WebRTC independently of GUI refresh. GUI diagnostics retain only the newest raw video/audio samples.
+Both sample types preserve CoreMedia presentation timestamps in microseconds. They additionally carry optional absolute source time in Unix microseconds. The bridge brackets a `CLOCK_REALTIME` read with CoreMedia host-clock reads and maps source PTS against the bracket midpoint before queueing. Invalid clocks/epochs, overflow/underflow or a bracket wider than one millisecond leave the absolute time absent without replacing it with dequeue/encode time. A system wall-clock change can change this mapping; receiver clock-step handling is not yet implemented. This is source-presentation timing, not a physical display or audio-device measurement. The native queue retains the latest video frame and up to 32 audio buffers. A dedicated worker drains this queue roughly every 5 ms, encodes media, and publishes to WebRTC independently of GUI refresh. GUI diagnostics retain only the newest raw video/audio samples.
 
 Start returns `starting` while native content lookup and SCStream startup run asynchronously, then `running` only after the native completion succeeds. Startup has an eight-second timeout. Native failures become error events. Stop/drop detaches outputs, cancels further sample delivery, and stops the SCStream. Changing source/audio selection stops the old runtime; explicitly start capture again for the new selection.
 
@@ -50,7 +50,7 @@ cargo test -p capture-macos --example capture_probe --all-features
 sh scripts/test-macos-capture.sh
 ```
 
-The native test uses real CoreVideo/CoreMedia sample buffers to verify BGRA row packing, planar/interleaved PCM, timestamps, queue bounds, and stopped-stream behavior. Rust tests cover target validation, malformed buffers, runtime status transitions, sample diagnostics, source/audio validation, and capture shutdown on selection changes. CI runs Rust checks on Linux and macOS and native extraction tests on macOS.
+The native test uses real CoreVideo/CoreMedia sample buffers to verify BGRA row packing, planar/interleaved PCM, timestamps, absolute-clock conversion boundaries, queue bounds, and stopped-stream behavior. Rust tests cover target validation, malformed buffers, runtime status transitions, sample diagnostics, source/audio validation, and capture shutdown on selection changes. CI runs Rust checks on Linux and macOS and native extraction tests on macOS.
 
 For an explicit manual capture without signaling or WebRTC:
 

@@ -57,9 +57,10 @@ static CMSampleBufferRef audio_sample(BOOL planar) {
 }
 
 static void check_packet(void *context, uint32_t kind, const uint8_t *bytes, size_t length,
-                         uint32_t a, uint32_t b, uint32_t c, uint64_t timestamp) {
+                         uint32_t a, uint32_t b, uint32_t c, VPPTime timing) {
     uint32_t *counts = context;
-    assert(timestamp == 12345);
+    assert(timing.timestamp_micros == 12345);
+    if (timing.has_capture_time) assert(timing.capture_time_unix_micros > timing.timestamp_micros);
     if (kind == 1) {
         assert(a == 2 && b == 2 && c == 0 && length == 16);
         for (size_t i = 0; i < length; ++i) assert(bytes[i] == i + 1);
@@ -134,9 +135,33 @@ static void test_catalog_metadata(void) {
     assert(sources.count == 0);
 }
 
+static void test_capture_clock_mapping(void) {
+    CMTime before = CMTimeMake(20000, 1000000), after = CMTimeMake(20002, 1000000);
+    struct timespec wall = {.tv_sec = 1700000000, .tv_nsec = 500000000};
+    VPPTime mapped = map_capture_time(12345, before, after, wall);
+    assert(mapped.timestamp_micros == 12345 && mapped.has_capture_time);
+    assert(mapped.capture_time_unix_micros == 1700000000492344);
+    mapped = map_capture_time(21001, before, after, wall);
+    assert(mapped.has_capture_time && mapped.capture_time_unix_micros == 1700000000501000);
+    mapped = map_capture_time(0, kCMTimeZero, kCMTimeZero, (struct timespec){0});
+    assert(mapped.has_capture_time && mapped.capture_time_unix_micros == 0);
+    assert(!map_capture_time(0, before, after, (struct timespec){0}).has_capture_time);
+    assert(!map_capture_time(UINT64_MAX, kCMTimeZero, kCMTimeZero, wall).has_capture_time);
+    assert(!map_capture_time(0, kCMTimeInvalid, after, wall).has_capture_time);
+    assert(!map_capture_time(0, CMTimeMake(-1, 1), after, wall).has_capture_time);
+    assert(!map_capture_time(0, after, before, wall).has_capture_time);
+    assert(!map_capture_time(0, before, CMTimeMake(21001, 1000000), wall).has_capture_time);
+    assert(!map_capture_time(0, before, after, (struct timespec){.tv_sec = -1}).has_capture_time);
+    assert(!map_capture_time(0, before, after, (struct timespec){.tv_sec = INT64_MAX}).has_capture_time);
+    assert(!map_capture_time(0, before, after, (struct timespec){.tv_nsec = 1000000000}).has_capture_time);
+    before.epoch = 1;
+    assert(!map_capture_time(0, before, after, wall).has_capture_time);
+}
+
 int main(void) {
     @autoreleasepool {
         test_catalog_metadata();
+        test_capture_clock_mapping();
         VPPCapture *capture = [VPPCapture new];
         capture.queue = dispatch_queue_create("dev.videop2p.capture.test", DISPATCH_QUEUE_SERIAL);
         capture.packets = [NSMutableArray new];

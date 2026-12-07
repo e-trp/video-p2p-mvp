@@ -16,6 +16,16 @@ The macOS host uses this encoder in the continuous capture worker. Native encode
 
 Native capture buffers can have arbitrary frame counts. The encoder accumulates PCM until it has 960 frames per channel, then emits one 20 ms packet. Less than one packet remains buffered after each call. Input is clipped to [-1, 1]; mismatched channels/sample counts and non-finite samples are rejected. A PTS gap/overlap above one millisecond discards partial PCM and resets codec history instead of mixing audio across the discontinuity. `discontinuity_count` records these resets.
 
+## Absolute Source Timestamps
+
+Raw and encoded video/audio carry optional `capture_time_unix_micros`: the source presentation instant expressed in the sender system clock, in microseconds since the Unix epoch. H.264 preserves the input value. Opus assigns each packet the time of its first input sample, including split buffers and retained partial PCM. Gaps/reset clear retained metadata; an unknown mapping stays absent, and arithmetic overflow makes the derived value unavailable. Debug and unmapped sources use `None`.
+
+The macOS bridge [maps the CoreMedia host clock](MACOS_CAPTURE.md#samples-and-lifecycle) before queueing the sample. Transport offers the experimental [Absolute Capture Time RTP extension](https://webrtc.github.io/webrtc-org/experiments/rtp-hdrext/abs-capture-time/) for H.264 and Opus. When the peer accepts it and a source timestamp is available, each RTP fragment carries the same eight-byte NTP UQ32.32 timestamp. Capture and RTCP use the same sender system clock, so the optional capture-clock offset is omitted. NTP seconds wrap at the 2036 era boundary. Missing metadata or a peer declining the extension preserves media publication without adding a capture-time header.
+
+This carries source-time information; RTP media timestamps still advance from sample durations and RTCP generation is unchanged. Browser clock-offset estimation, fallback/interpolation behavior, wall-clock steps, A/V playout correlation and actual-source end-to-end acceptance remain unverified. A `requestVideoFrameCallback` capture estimate alone does not prove that the browser used this extension. Do not label it measured capture-to-render latency yet. See [the timestamp verification record](qa/M1-F1-capture-time.md).
+
+Compatibility: Rust callers constructing raw/encoded sample structs must supply the new optional field (`None` for an unmapped source). No Tauri IPC schema, dependency, lockfile or package version changes are required. Existing RTP receivers can decline the optional extension.
+
 ## Continuous Publication
 
 `app-core` wraps the selected platform runtime in a capture/encode/publish worker. The worker starts capture asynchronously relative to the GUI, drains native events roughly every 5 ms, validates the selected source and audio opt-in, and encodes only while the peer is connected. Native queues retain the newest video frame and at most 32 audio buffers. GUI diagnostics retain only the latest raw frame/buffer; changing desktop refresh cadence does not pace media publication after negotiation.

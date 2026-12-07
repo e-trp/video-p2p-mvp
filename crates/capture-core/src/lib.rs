@@ -82,6 +82,10 @@ pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
     pub timestamp_micros: u64,
+    /// Absolute source timestamp in microseconds since the Unix epoch, using the
+    /// sender system clock. For audio, identifies the first sample. `None` means
+    /// no verified mapping from the source clock is available.
+    pub capture_time_unix_micros: Option<u64>,
     pub bytes: Vec<u8>,
 }
 
@@ -91,6 +95,10 @@ pub struct AudioBuffer {
     pub channels: u16,
     pub frames: u32,
     pub timestamp_micros: u64,
+    /// Absolute source timestamp in microseconds since the Unix epoch, using the
+    /// sender system clock. For audio, identifies the first sample. `None` means
+    /// no verified mapping from the source clock is available.
+    pub capture_time_unix_micros: Option<u64>,
     pub samples: Vec<f32>,
 }
 
@@ -225,6 +233,7 @@ mod tests {
             width: 1280,
             height: 720,
             timestamp_micros: 42,
+            capture_time_unix_micros: None,
             bytes: vec![0; 16],
         };
         let audio = AudioBuffer {
@@ -232,6 +241,7 @@ mod tests {
             channels: 2,
             frames: 960,
             timestamp_micros: 84,
+            capture_time_unix_micros: None,
             samples: vec![0.0; 8],
         };
 
@@ -268,6 +278,7 @@ mod tests {
                 width: 2,
                 height: 2,
                 timestamp_micros: 10,
+                capture_time_unix_micros: None,
                 bytes: vec![0; 6],
             },
         };

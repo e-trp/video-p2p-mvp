@@ -2058,6 +2058,7 @@ fn debug_video_frame(source_id: &str) -> VideoFrame {
         width,
         height,
         timestamp_micros: timestamp_micros(),
+        capture_time_unix_micros: None,
         bytes,
     }
 }
@@ -2079,6 +2080,7 @@ fn debug_audio_buffer() -> AudioBuffer {
         channels,
         frames,
         timestamp_micros: timestamp_micros(),
+        capture_time_unix_micros: None,
         samples,
     }
 }

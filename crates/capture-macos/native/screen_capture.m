@@ -4,15 +4,51 @@
 #import <CoreVideo/CoreVideo.h>
 #import "screen_capture.h"
 #include <math.h>
+#include <time.h>
 
 // All stream state belongs to one serial queue. Rust only receives owned copies.
 @interface VPPPacket : NSObject
 @property uint32_t type, a, b, c;
-@property uint64_t timestamp;
+@property VPPTime timing;
 @property(nonatomic, strong) NSData *data;
 @end
 @implementation VPPPacket
 @end
+
+// SCK presentation timestamps use the CoreMedia host clock. Bracket the system
+// clock read and map against its midpoint; reject clock reads spanning over 1 ms.
+static VPPTime map_capture_time(uint64_t timestamp, CMTime before, CMTime after,
+                                struct timespec realtime) {
+    VPPTime result = {.timestamp_micros = timestamp};
+    before = CMTimeConvertScale(before, 1000000, kCMTimeRoundingMethod_RoundTowardZero);
+    after = CMTimeConvertScale(after, 1000000, kCMTimeRoundingMethod_RoundTowardZero);
+    if (!CMTIME_IS_NUMERIC(before) || !CMTIME_IS_NUMERIC(after) || before.epoch != 0 || after.epoch != 0 ||
+        before.value < 0 || after.value < before.value || after.value - before.value > 1000 ||
+        realtime.tv_sec < 0 || realtime.tv_nsec < 0 || realtime.tv_nsec >= 1000000000 ||
+        (uint64_t)realtime.tv_sec > (UINT64_MAX - 999999) / 1000000) return result;
+    uint64_t host = (uint64_t)before.value + (uint64_t)(after.value - before.value) / 2;
+    uint64_t wall = (uint64_t)realtime.tv_sec * 1000000 + (uint64_t)realtime.tv_nsec / 1000;
+    if (timestamp >= host) {
+        uint64_t delta = timestamp - host;
+        if (delta > UINT64_MAX - wall) return result;
+        result.capture_time_unix_micros = wall + delta;
+    } else {
+        uint64_t delta = host - timestamp;
+        if (delta > wall) return result;
+        result.capture_time_unix_micros = wall - delta;
+    }
+    result.has_capture_time = true;
+    return result;
+}
+
+static VPPTime capture_time(uint64_t timestamp) {
+    CMTime before = CMClockGetTime(CMClockGetHostTimeClock());
+    struct timespec realtime;
+    int status = clock_gettime(CLOCK_REALTIME, &realtime);
+    CMTime after = CMClockGetTime(CMClockGetHostTimeClock());
+    if (status != 0) return (VPPTime){.timestamp_micros = timestamp};
+    return map_capture_time(timestamp, before, after, realtime);
+}
 
 static void write_error(char *buffer, size_t size, NSString *message) {
     if (size) snprintf(buffer, size, "%s", message.UTF8String);
@@ -133,7 +169,7 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
 
 @implementation VPPCapture
 - (void)enqueue:(uint32_t)type data:(NSData *)data a:(uint32_t)a b:(uint32_t)b
-               c:(uint32_t)c timestamp:(uint64_t)timestamp {
+               c:(uint32_t)c timing:(VPPTime)timing {
     // Keep the newest video frame and at most 32 audio buffers. Control events survive backpressure.
     NSUInteger count = 0;
     for (NSInteger i = (NSInteger)self.packets.count - 1; i >= 0; --i) {
@@ -142,7 +178,7 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
     }
     VPPPacket *packet = [VPPPacket new];
     packet.type = type; packet.data = data; packet.a = a; packet.b = b; packet.c = c;
-    packet.timestamp = timestamp;
+    packet.timing = timing;
     [self.packets addObject:packet];
 }
 - (void)fail:(NSString *)message {
@@ -150,7 +186,7 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
     self.active = NO;
     self.running = NO;
     [self.packets removeAllObjects];
-    [self enqueue:3 data:[message dataUsingEncoding:NSUTF8StringEncoding] a:0 b:0 c:0 timestamp:0];
+    [self enqueue:3 data:[message dataUsingEncoding:NSUTF8StringEncoding] a:0 b:0 c:0 timing:(VPPTime){0}];
     [self.stream stopCaptureWithCompletionHandler:nil];
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
@@ -170,6 +206,7 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
         CMTime micros = CMTimeConvertScale(time, 1000000, kCMTimeRoundingMethod_RoundTowardZero);
         if (!CMTIME_IS_NUMERIC(micros) || micros.value < 0) return;
         uint64_t timestamp = (uint64_t)micros.value;
+        VPPTime timing = time.epoch == 0 ? capture_time(timestamp) : (VPPTime){.timestamp_micros = timestamp};
         if (type == SCStreamOutputTypeScreen) {
             NSArray *attachments = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, false);
             NSNumber *status = [attachments.firstObject objectForKey:SCStreamFrameInfoStatus];
@@ -184,7 +221,7 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
                 NSMutableData *packed = [NSMutableData dataWithLength:width * height * 4];
                 for (size_t row = 0; row < height; ++row)
                     memcpy((uint8_t *)packed.mutableBytes + row * width * 4, base + row * stride, width * 4);
-                [self enqueue:1 data:packed a:(uint32_t)width b:(uint32_t)height c:0 timestamp:timestamp];
+                [self enqueue:1 data:packed a:(uint32_t)width b:(uint32_t)height c:0 timing:timing];
             }
             CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
         } else {
@@ -229,7 +266,7 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
                             const float *source = list->mBuffers[planar ? channel : 0].mData;
                             destination[frame * channels + channel] = source[planar ? frame : frame * channels + channel];
                         }
-                    [self enqueue:2 data:pcm a:48000 b:channels c:(uint32_t)frames timestamp:timestamp];
+                    [self enqueue:2 data:pcm a:48000 b:channels c:(uint32_t)frames timing:timing];
                 }
                 if (block) CFRelease(block);
                 free(list);
@@ -341,7 +378,7 @@ void vpp_sck_poll(void *handle, VPPEventCallback callback, void *context) {
         });
         for (VPPPacket *packet in packets)
             callback(context, packet.type, packet.data.bytes, packet.data.length,
-                packet.a, packet.b, packet.c, packet.timestamp);
+                packet.a, packet.b, packet.c, packet.timing);
     }
 }
 

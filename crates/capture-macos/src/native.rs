@@ -13,6 +13,15 @@ struct NativeTarget {
     display: u32,
 }
 
+/// Value-only ABI metadata; the native queue owns no Rust references.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct NativeTiming {
+    timestamp_micros: u64,
+    capture_time_unix_micros: u64,
+    has_capture_time: bool,
+}
+
 impl NativeTarget {
     fn parse(id: &str, kind: CaptureSourceKind) -> CaptureStreamResult<Self> {
         let (prefix, code) = match kind {
@@ -58,7 +67,7 @@ fn decode_event(
     a: u32,
     b: u32,
     c: u32,
-    timestamp: u64,
+    timing: NativeTiming,
 ) -> CaptureStreamEvent {
     let invalid = || CaptureStreamEvent::Error {
         source_id: Some(source_id.to_string()),
@@ -80,7 +89,10 @@ fn decode_event(
                     format: VideoPixelFormat::Bgra8,
                     width: a,
                     height: b,
-                    timestamp_micros: timestamp,
+                    timestamp_micros: timing.timestamp_micros,
+                    capture_time_unix_micros: timing
+                        .has_capture_time
+                        .then_some(timing.capture_time_unix_micros),
                     bytes: data.to_vec(),
                 },
             }
@@ -105,7 +117,10 @@ fn decode_event(
                     sample_rate_hz: a,
                     channels: b as u16,
                     frames: c,
-                    timestamp_micros: timestamp,
+                    timestamp_micros: timing.timestamp_micros,
+                    capture_time_unix_micros: timing
+                        .has_capture_time
+                        .then_some(timing.capture_time_unix_micros),
                     samples,
                 },
             }
@@ -130,7 +145,7 @@ mod ffi {
     type SourceCallback =
         unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char, *const c_char, bool);
     type EventCallback =
-        unsafe extern "C" fn(*mut c_void, u32, *const u8, usize, u32, u32, u32, u64);
+        unsafe extern "C" fn(*mut c_void, u32, *const u8, usize, u32, u32, u32, NativeTiming);
     unsafe extern "C" {
         fn vpp_sck_catalog(
             callback: SourceCallback,
@@ -261,8 +276,11 @@ mod ffi {
         a: u32,
         b: u32,
         c: u32,
-        timestamp: u64,
+        timing: NativeTiming,
     ) {
+        if context.is_null() || length > isize::MAX as usize || (length > 0 && data.is_null()) {
+            return;
+        }
         // SAFETY: the native poll owns data for this synchronous callback; context is its stack-local exclusive borrow.
         let context = unsafe { &mut *context.cast::<EventContext<'_>>() };
         let bytes = if length == 0 {
@@ -278,7 +296,7 @@ mod ffi {
             a,
             b,
             c,
-            timestamp,
+            timing,
         ));
     }
 
@@ -385,28 +403,69 @@ mod tests {
 
     #[test]
     fn native_samples_preserve_bgra_and_interleaved_pcm_timing() {
-        let event = decode_event("window", 1, &[1, 2, 3, 255], 1, 1, 0, 12345);
+        let timing = NativeTiming {
+            timestamp_micros: 12345,
+            capture_time_unix_micros: 1_700_000_000_012_345,
+            has_capture_time: true,
+        };
+        let event = decode_event("window", 1, &[1, 2, 3, 255], 1, 1, 0, timing);
         assert!(
-            matches!(event, CaptureStreamEvent::VideoFrame { frame, .. } if frame.bytes == [1, 2, 3, 255] && frame.timestamp_micros == 12345)
+            matches!(event, CaptureStreamEvent::VideoFrame { frame, .. } if frame.bytes == [1, 2, 3, 255] && frame.timestamp_micros == 12345 && frame.capture_time_unix_micros == Some(timing.capture_time_unix_micros))
         );
         let samples = [0.25_f32, -0.5, 0.75, 1.0];
         let bytes: Vec<u8> = samples
             .iter()
             .flat_map(|sample| sample.to_le_bytes())
             .collect();
-        let event = decode_event("window", 2, &bytes, 48000, 2, 2, 12345);
+        let event = decode_event("window", 2, &bytes, 48000, 2, 2, timing);
         assert!(
-            matches!(event, CaptureStreamEvent::AudioBuffer { buffer, .. } if buffer.samples == samples && buffer.frames == 2 && buffer.timestamp_micros == 12345)
+            matches!(event, CaptureStreamEvent::AudioBuffer { buffer, .. } if buffer.samples == samples && buffer.frames == 2 && buffer.timestamp_micros == 12345 && buffer.capture_time_unix_micros == Some(timing.capture_time_unix_micros))
         );
+    }
+
+    #[test]
+    fn unavailable_clock_mapping_is_distinct_from_the_unix_epoch() {
+        for (has_capture_time, expected) in [(false, None), (true, Some(0))] {
+            let event = decode_event(
+                "window",
+                1,
+                &[0; 4],
+                1,
+                1,
+                0,
+                NativeTiming {
+                    has_capture_time,
+                    ..Default::default()
+                },
+            );
+            assert!(matches!(event, CaptureStreamEvent::VideoFrame { frame, .. }
+                if frame.capture_time_unix_micros == expected));
+        }
     }
 
     #[test]
     fn malformed_samples_and_nonfinite_audio_become_errors() {
         for event in [
-            decode_event("window", 1, &[0; 3], 1, 1, 0, 0),
-            decode_event("window", 1, &[], u32::MAX, u32::MAX, 0, 0),
-            decode_event("window", 2, &[0; 4], 48000, 2, 1, 0),
-            decode_event("window", 2, &f32::NAN.to_le_bytes(), 48000, 1, 1, 0),
+            decode_event("window", 1, &[0; 3], 1, 1, 0, NativeTiming::default()),
+            decode_event(
+                "window",
+                1,
+                &[],
+                u32::MAX,
+                u32::MAX,
+                0,
+                NativeTiming::default(),
+            ),
+            decode_event("window", 2, &[0; 4], 48000, 2, 1, NativeTiming::default()),
+            decode_event(
+                "window",
+                2,
+                &f32::NAN.to_le_bytes(),
+                48000,
+                1,
+                1,
+                NativeTiming::default(),
+            ),
         ] {
             assert!(matches!(event, CaptureStreamEvent::Error { .. }));
         }

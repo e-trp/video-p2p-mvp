@@ -38,7 +38,7 @@ Rust host <---- TCP SDP/ICE ----> signaling-server <---- TCP SDP/ICE ----> Rust 
                                                                       WebView signaling
 ```
 
-The host attaches H.264/Opus tracks and a bootstrap data channel before creating its offer. Session refresh processes host signaling and remote answer/ICE. The desktop viewer owns its PeerConnection in JavaScript; Rust relays SDP/ICE and receives playback diagnostics. Encoded/decoded media never crosses Tauri IPC. Debian installers carry a private WebRTC-enabled WebKitGTK runtime selected by their launcher; system WebKit is preserved. The player attaches populated streams so the Linux engine discovers incoming tracks.
+The host attaches H.264/Opus tracks and a bootstrap data channel before creating its offer. Optional absolute source timestamps survive capture/encoding and travel with negotiated RTP metadata; the media path continues when the timestamp or extension support is absent. Session refresh processes host signaling and remote answer/ICE. The desktop viewer owns its PeerConnection in JavaScript; Rust relays SDP/ICE and receives playback diagnostics. Encoded/decoded media never crosses Tauri IPC. Debian installers carry a private WebRTC-enabled WebKitGTK runtime selected by their launcher; system WebKit is preserved. The player attaches populated streams so the Linux engine discovers incoming tracks.
 
 The viewer signaling pump runs independently of diagnostic Auto Refresh. Host negotiation requires refresh while offer/answer/ICE is in progress. Once connected, capture and publication run independently of GUI polling.
 

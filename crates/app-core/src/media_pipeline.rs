@@ -325,6 +325,7 @@ mod tests {
                     width: 64,
                     height: 36,
                     timestamp_micros: 1_000_000,
+                    capture_time_unix_micros: None,
                     bytes: vec![0; 64 * 36 * 4],
                 },
             }])
@@ -493,6 +494,7 @@ mod tests {
                         width: 64,
                         height: 36,
                         timestamp_micros: self.video_pts,
+                        capture_time_unix_micros: None,
                         bytes: [32, 64, 192, 255].repeat(64 * 36),
                     },
                 });
@@ -507,6 +509,7 @@ mod tests {
                         channels: 2,
                         frames: 960,
                         timestamp_micros: self.audio_pts,
+                        capture_time_unix_micros: None,
                         samples: vec![0.1; 960 * 2],
                     },
                 });

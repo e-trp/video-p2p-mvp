@@ -201,6 +201,10 @@ fn host(address: &str, drop_first_keyframe: bool) -> Result<(), Box<dyn std::err
                     width: 64,
                     height: 36,
                     timestamp_micros: video_pts,
+                    capture_time_unix_micros: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .and_then(|time| u64::try_from(time.as_micros()).ok()),
                     bytes: [32, 64, 192, 255].repeat(64 * 36),
                 };
                 let requested = publisher.keyframe_requested();
@@ -243,6 +247,10 @@ fn host(address: &str, drop_first_keyframe: bool) -> Result<(), Box<dyn std::err
                     channels: 2,
                     frames: 960,
                     timestamp_micros: audio_pts,
+                    capture_time_unix_micros: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .and_then(|time| u64::try_from(time.as_micros()).ok()),
                     samples,
                 })? {
                     publisher.publish_audio(packet)?;

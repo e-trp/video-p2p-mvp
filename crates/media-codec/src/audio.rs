@@ -24,6 +24,7 @@ pub struct OpusEncoder {
     channels: u16,
     pending: VecDeque<f32>,
     pending_timestamp: Option<u64>,
+    pending_capture_time_unix_micros: Option<u64>,
     expected_input_timestamp: Option<u64>,
     discontinuity_count: u64,
 }
@@ -59,6 +60,7 @@ impl OpusEncoder {
             channels: settings.channels,
             pending: VecDeque::new(),
             pending_timestamp: None,
+            pending_capture_time_unix_micros: None,
             expected_input_timestamp: None,
             discontinuity_count: 0,
         })
@@ -71,6 +73,7 @@ impl OpusEncoder {
     pub fn reset(&mut self) -> CodecResult<()> {
         self.pending.clear();
         self.pending_timestamp = None;
+        self.pending_capture_time_unix_micros = None;
         self.expected_input_timestamp = None;
         self.encoder.reset_state().map_err(opus_error)
     }
@@ -101,6 +104,22 @@ impl OpusEncoder {
         if self.pending.is_empty() {
             self.pending_timestamp = Some(buffer.timestamp_micros);
         }
+        let pending_frames = self.pending.len() / usize::from(self.channels);
+        let previous_capture_time = self.pending_capture_time_unix_micros;
+        // There are fewer than 960 pending frames and at most 48,000 new ones.
+        // Locate the packet's first sample in its original buffer; never infer
+        // a missing buffer mapping from the preceding buffer's wall clock.
+        let capture_time_at = |consumed_frames: usize| {
+            if consumed_frames < pending_frames {
+                previous_capture_time
+            } else {
+                let offset_micros = (consumed_frames - pending_frames) as u64 * 1_000_000 / 48_000;
+                buffer
+                    .capture_time_unix_micros
+                    .and_then(|time| time.checked_add(offset_micros))
+            }
+        };
+        let mut consumed_frames = 0;
         self.expected_input_timestamp = Some(expected);
         self.pending
             .extend(buffer.samples.iter().map(|sample| sample.clamp(-1.0, 1.0)));
@@ -124,9 +143,12 @@ impl OpusEncoder {
                 bytes,
                 channels: self.channels,
                 timestamp_micros: timestamp,
+                capture_time_unix_micros: capture_time_at(consumed_frames),
                 duration: Duration::from_micros(PACKET_MICROS),
             });
+            consumed_frames += PACKET_FRAMES;
         }
+        self.pending_capture_time_unix_micros = capture_time_at(consumed_frames);
         Ok(packets)
     }
 }
@@ -145,6 +167,7 @@ mod tests {
             channels: 2,
             frames,
             timestamp_micros: timestamp,
+            capture_time_unix_micros: None,
             samples,
         }
     }
@@ -169,6 +192,71 @@ mod tests {
         }
         assert!(decoded.iter().any(|sample| sample.abs() > 0.05));
     }
+    #[test]
+    fn capture_time_follows_the_first_sample_across_buffer_and_packet_boundaries() {
+        let mut encoder = OpusEncoder::new(AudioEncoderSettings::default()).unwrap();
+        let mut first = audio(480, 1_000_000);
+        first.capture_time_unix_micros = Some(1_700_000_000_000_000);
+        assert!(encoder.encode(&first).unwrap().is_empty());
+        let mut second = audio(1440, 1_010_000);
+        second.capture_time_unix_micros = Some(1_700_000_000_010_000);
+        let packets = encoder.encode(&second).unwrap();
+        assert_eq!(
+            packets[0].capture_time_unix_micros,
+            first.capture_time_unix_micros
+        );
+        assert_eq!(
+            packets[1].capture_time_unix_micros,
+            Some(1_700_000_000_020_000)
+        );
+        encoder.reset().unwrap();
+        first.capture_time_unix_micros = None;
+        assert!(encoder.encode(&first).unwrap().is_empty());
+        let packets = encoder.encode(&second).unwrap();
+        assert_eq!(packets[0].capture_time_unix_micros, None);
+        assert_eq!(
+            packets[1].capture_time_unix_micros,
+            Some(1_700_000_000_020_000)
+        );
+        encoder.reset().unwrap();
+        first.capture_time_unix_micros = Some(100);
+        second.capture_time_unix_micros = None;
+        assert!(encoder.encode(&first).unwrap().is_empty());
+        let packets = encoder.encode(&second).unwrap();
+        assert_eq!(packets[0].capture_time_unix_micros, Some(100));
+        assert_eq!(packets[1].capture_time_unix_micros, None);
+    }
+
+    #[test]
+    fn capture_time_survives_partial_tails_but_not_gaps_or_missing_mapping() {
+        let mut encoder = OpusEncoder::new(AudioEncoderSettings::default()).unwrap();
+        let mut input = audio(1440, 1_000_000);
+        input.capture_time_unix_micros = Some(500_000);
+        assert_eq!(
+            encoder.encode(&input).unwrap()[0].capture_time_unix_micros,
+            Some(500_000)
+        );
+        let packets = encoder.encode(&audio(480, 1_030_000)).unwrap();
+        assert_eq!(packets[0].capture_time_unix_micros, Some(520_000));
+        input.timestamp_micros = 2_000_000;
+        assert_eq!(
+            encoder.encode(&input).unwrap()[0].capture_time_unix_micros,
+            Some(500_000)
+        );
+        assert_eq!(
+            encoder.encode(&audio(960, 3_000_000)).unwrap()[0].capture_time_unix_micros,
+            None
+        );
+        encoder.reset().unwrap();
+        input.capture_time_unix_micros = Some(u64::MAX);
+        let packets = encoder.encode(&input).unwrap();
+        assert_eq!(packets[0].capture_time_unix_micros, Some(u64::MAX));
+        assert_eq!(
+            encoder.encode(&audio(480, 2_030_000)).unwrap()[0].capture_time_unix_micros,
+            None
+        );
+    }
+
     #[test]
     fn gaps_drop_partial_pcm_instead_of_mixing_unrelated_timestamps() {
         let mut encoder = OpusEncoder::new(AudioEncoderSettings::default()).unwrap();

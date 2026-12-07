@@ -3,6 +3,7 @@ use capture_core::{AudioBuffer, VideoFrame, VideoPixelFormat};
 use interceptor::registry::Registry;
 use media::Sample;
 use media_codec::{EncodedAudioPacket, EncodedVideoFrame, H264_FMTP};
+mod capture_time;
 mod keyframe;
 use keyframe::KeyframeRecovery;
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
 use webrtc::rtp_transceiver::RTCPFeedback;
 use webrtc::rtp_transceiver::rtp_codec::{
-    RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType,
+    RTCRtpCodecCapability, RTCRtpCodecParameters, RTCRtpHeaderExtensionCapability, RTPCodecType,
 };
 use webrtc::stats::{ICECandidatePairStats, ICECandidateStats, StatsReport, StatsReportType};
 use webrtc::track::track_local::TrackLocal;
@@ -224,6 +225,15 @@ impl TransportSession {
                             ..Default::default()
                         },
                         kind,
+                    )
+                    .map_err(map_webrtc_error)?;
+                media_engine
+                    .register_header_extension(
+                        RTCRtpHeaderExtensionCapability {
+                            uri: capture_time::URI.into(),
+                        },
+                        kind,
+                        None,
                     )
                     .map_err(map_webrtc_error)?;
             }
@@ -685,21 +695,29 @@ impl TransportPublisher {
         track: &TrackLocalStaticSample,
         bytes: Vec<u8>,
         duration: Duration,
+        capture_time_unix_micros: Option<u64>,
     ) -> TransportResult<()> {
         if !self.is_connected() {
             return Err(TransportError(
                 "encoded media publication requires a connected peer".to_string(),
             ));
         }
+        let extensions: Vec<_> = capture_time_unix_micros
+            .map(capture_time::extension)
+            .into_iter()
+            .collect();
         self.runtime
             .block_on(async {
                 tokio::time::timeout(
                     Duration::from_millis(200),
-                    track.write_sample(&Sample {
-                        data: Bytes::from(bytes),
-                        duration,
-                        ..Default::default()
-                    }),
+                    track.write_sample_with_extensions(
+                        &Sample {
+                            data: Bytes::from(bytes),
+                            duration,
+                            ..Default::default()
+                        },
+                        &extensions,
+                    ),
                 )
                 .await
             })
@@ -728,7 +746,12 @@ impl TransportPublisher {
             .expect("transport state poisoned")
             .keyframes
             .requests;
-        self.write(&self.video, frame.bytes, frame.duration)?;
+        self.write(
+            &self.video,
+            frame.bytes,
+            frame.duration,
+            frame.capture_time_unix_micros,
+        )?;
         let mut shared = self.shared.lock().expect("transport state poisoned");
         if frame.keyframe {
             shared
@@ -757,7 +780,12 @@ impl TransportPublisher {
             "Opus 48000Hz / {}ch / {}B / {}us",
             packet.channels, length, packet.timestamp_micros
         );
-        self.write(&self.audio, packet.bytes, packet.duration)?;
+        self.write(
+            &self.audio,
+            packet.bytes,
+            packet.duration,
+            packet.capture_time_unix_micros,
+        )?;
         let mut shared = self.shared.lock().expect("transport state poisoned");
         shared.published_audio_sample_count += 1;
         shared.encoded_audio_packet_count += 1;
@@ -1352,6 +1380,7 @@ mod tests {
             width: 64,
             height: 36,
             timestamp_micros: 0,
+            capture_time_unix_micros: None,
             duration: Duration::from_millis(33),
             keyframe: true,
         };
@@ -1374,6 +1403,7 @@ mod tests {
             bytes: vec![0xf8, 0xff, 0xfe],
             channels: 2,
             timestamp_micros: 0,
+            capture_time_unix_micros: None,
             duration: Duration::from_millis(20),
         };
         assert!(
@@ -1500,6 +1530,7 @@ mod tests {
             width: 64,
             height: 36,
             timestamp_micros: 1_000_000,
+            capture_time_unix_micros: None,
             duration: Duration::from_millis(33),
             keyframe: false,
         };
@@ -1557,6 +1588,7 @@ mod tests {
                 width: 64,
                 height: 36,
                 timestamp_micros: 1_000,
+                capture_time_unix_micros: None,
                 bytes: vec![0x7A; 64 * 36 * 4],
             })
             .expect("publish capture-core video frame");
@@ -1566,6 +1598,7 @@ mod tests {
                 channels: 2,
                 frames: 960,
                 timestamp_micros: 2_000,
+                capture_time_unix_micros: None,
                 samples: vec![0.0; 960 * 2],
             })
             .expect("publish capture-core audio buffer");

@@ -20,6 +20,10 @@ pub struct EncodedVideoFrame {
     pub width: u32,
     pub height: u32,
     pub timestamp_micros: u64,
+    /// Absolute source timestamp in microseconds since the Unix epoch, using the
+    /// sender system clock. For audio, identifies the first sample. `None` means
+    /// no verified mapping from the source clock is available.
+    pub capture_time_unix_micros: Option<u64>,
     pub duration: Duration,
     pub keyframe: bool,
 }
@@ -30,6 +34,10 @@ pub struct EncodedAudioPacket {
     pub bytes: Vec<u8>,
     pub channels: u16,
     pub timestamp_micros: u64,
+    /// Absolute source timestamp in microseconds since the Unix epoch, using the
+    /// sender system clock. For audio, identifies the first sample. `None` means
+    /// no verified mapping from the source clock is available.
+    pub capture_time_unix_micros: Option<u64>,
     pub duration: Duration,
 }
 

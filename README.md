@@ -14,6 +14,7 @@ The [GUI verification](docs/qa/gui-client-0.1.0-6bd1a31.md) and [native lifecycl
 - Desktop viewer video/audio playback, muted startup, explicit sound controls, and lifecycle cleanup.
 - RTCP PLI/FIR keyframe recovery with coalescing, a 500 ms cooldown, and host counters.
 - Source selection, stop/reset/reconnect, session diagnostics, and local preferences.
+- Optional absolute source timestamps in negotiated RTP metadata.
 - Optional receiver buffer/decode timings and estimated receive-to-display timing in milliseconds; end-to-end latency/A/V skew remain open.
 - Custom STUN/TURN configuration. Services and deployment defaults are not bundled.
 

@@ -95,7 +95,8 @@ let frameHandle = null;
 function observeFrame(_now, metadata) {
   frameEvidence.callbacks++;
   frameEvidence.last = { receiveTime: metadata.receiveTime, presentationTime: metadata.presentationTime,
-    expectedDisplayTime: metadata.expectedDisplayTime, presentedFrames: metadata.presentedFrames };
+    expectedDisplayTime: metadata.expectedDisplayTime, presentedFrames: metadata.presentedFrames,
+    captureTime: metadata.captureTime };
   frameHandle = video.requestVideoFrameCallback(observeFrame);
 }
 if (frameEvidence.callbackApi) frameHandle = video.requestVideoFrameCallback(observeFrame);
@@ -148,7 +149,14 @@ try {
   if (!frameTimingSupported && timingSnapshot.timing.video_receive_to_display_ms !== null) {
     throw new Error("Unavailable frame timing must remain null");
   }
-  const receiverTiming = { supported: supportedTimings, timing: timingSnapshot.timing, frameEvidence: structuredClone(frameEvidence) };
+  const captureTimeUri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time";
+  const captureTimeNegotiation = {
+    offered: player.context.peer.remoteDescription.sdp.includes(captureTimeUri),
+    accepted: player.context.peer.localDescription.sdp.includes(captureTimeUri),
+  };
+  if (!captureTimeNegotiation.offered) throw new Error("Synthetic host did not offer capture-time metadata");
+  const receiverTiming = { supported: supportedTimings, timing: timingSnapshot.timing,
+    frameEvidence: structuredClone(frameEvidence), captureTimeNegotiation };
   let signalingLoss = null;
   if (${signalingDisconnectMode}) {
     const peer = player.context.peer;
