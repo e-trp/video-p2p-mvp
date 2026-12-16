@@ -769,6 +769,20 @@
         if (audio) await audio.close();
       }
     } else if (config.scenario === "viewer" || config.scenario === "viewer-visibility") {
+      // Preserve timing evidence even if calibration never reaches the IPC report.
+      const { SenderClock } = await import("/sender-clock.mjs");
+      const originalAccept = SenderClock.prototype.accept;
+      const exchanges = evidence.clockExchanges = [];
+      SenderClock.prototype.accept = function(data, now) {
+        const sent = this.pending?.sent;
+        const accepted = originalAccept.call(this, data, now);
+        const view = data instanceof ArrayBuffer && data.byteLength === 24 ? new DataView(data) : null;
+        const processing = view ? (Number(view.getBigUint64(16)) - Number(view.getBigUint64(8))) / 1000 : null;
+        exchanges.push({ now, sent, elapsed: sent === undefined ? null : now - sent, processing,
+          accepted, consistent: this.consistent, sample: this.sample });
+        if (exchanges.length > 32) exchanges.shift();
+        return accepted;
+      };
       await change("auto-refresh-enabled", false);
       let mediaReady = false;
       if (config.scenario === "viewer-visibility") {
@@ -898,6 +912,23 @@
         assert(supported ? /^[0-9]+\.[0-9]ms$/.test(displayed) : displayed === "n/a", "Incorrect frame timing row");
         return { supported, metadata, displayed, timing: (await snapshot()).viewer_timing };
       });
+      await check("Sender clock calibration reaches diagnostics without Auto Refresh", async () => {
+        if (!mediaReady) return { qaResult: "BLOCKED", reason: "Decoded playback prerequisite failed" };
+        const fields = [
+          ["clock_sync_rtt_ms", "Sender Clock RTT"],
+          ["clock_sync_uncertainty_ms", "Clock Mapping Uncertainty (estimated)"],
+        ];
+        let lastClockState;
+        await until(async () => {
+          lastClockState = await snapshot();
+          return fields.every(([name]) => Number.isFinite(lastClockState.viewer_timing[name]));
+        }, "sender clock calibration", 8000);
+        assert(!lastClockState.ui_auto_refresh_enabled, "Clock calibration enabled diagnostic polling");
+        await refresh();
+        const displayed = Object.fromEntries(fields.map(([name, label]) => [name, row("capture-runtime", label)]));
+        for (const [name] of fields) assert(/^[0-9]+\.[0-9]ms$/.test(displayed[name]), `Missing sender clock row: ${name}`);
+        return { displayed, timing: lastClockState.viewer_timing };
+      });
       await check("Sound control state and pause/resume", async () => {
         if (!mediaReady) return { qaResult: "BLOCKED", reason: "Visible decoded playback prerequisite failed; trusted gestures remain separate QA" };
         await visibleViewerPlayback();
@@ -908,6 +939,7 @@
         el("viewer-video").pause(); await sleep(120);
         assert(el("viewer-video").paused, "Pause did not apply");
         await until(async () => (await snapshot()).viewer_timing.video_receive_to_display_ms === null, "paused frame timing cleared");
+        assert(Number.isFinite((await snapshot()).viewer_timing.clock_sync_rtt_ms), "Pause lost sender calibration");
         await el("viewer-video").play();
         assert(!el("viewer-video").paused, "Resume did not apply");
       });
@@ -921,7 +953,7 @@
         assert(el("viewer-playback-status").textContent.includes("Join a room"), "Stop retains playback status");
         assert(Object.values((await snapshot()).viewer_timing).every((value) => value === null), "Stop retains receiver timing");
         for (const label of ["Video Buffer (interval avg)", "Audio Buffer (interval avg)", "Video Decode (interval avg)",
-          "Video Receive to Display (observed avg, estimated)"]) {
+          "Video Receive to Display (observed avg, estimated)", "Sender Clock RTT", "Clock Mapping Uncertainty (estimated)"]) {
           assert(row("capture-runtime", label) === "n/a", `Stop retains ${label}`);
         }
       });

@@ -1,6 +1,102 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ViewerPlayer, collectReport } from "../public/viewer-player.mjs";
+import { SenderClock } from "../public/sender-clock.mjs";
+
+function clockReply(request, receivedMs, sentMs) {
+  const reply = new ArrayBuffer(24);
+  new Uint8Array(reply).set(new Uint8Array(request));
+  const view = new DataView(reply);
+  view.setBigUint64(8, BigInt(Math.round(receivedMs * 1000)));
+  view.setBigUint64(16, BigInt(Math.round(sentMs * 1000)));
+  return reply;
+}
+
+function clockExchange(clock, now, offset = 1_800_000_000_000, forward = 10, reverse = 10, processing = 5) {
+  const request = clock.request(now);
+  assert.ok(request);
+  assert.ok(clock.accept(clockReply(request, now + offset + forward, now + offset + forward + processing),
+    now + forward + processing + reverse));
+}
+
+test("sender clock maps remote Unix time to receiver performance time after three exchanges", () => {
+  const clock = new SenderClock();
+  clockExchange(clock, 100);
+  clockExchange(clock, 1100);
+  assert.equal(clock.estimate(1125), null, "Two exchanges do not establish calibration");
+  clockExchange(clock, 2100);
+  const estimate = clock.estimate(2125);
+  assert.equal(estimate.rtt, 20, "Sender processing must not inflate network RTT");
+  assert.equal(estimate.uncertainty, 11);
+  assert.deepEqual(clock.toReceiverTime(1_800_000_003_000, 2125), { time: 3000, uncertainty: 11 });
+  assert.equal(clock.estimate(3125).uncertainty, 12, "Age adds drift allowance");
+  assert.equal(clock.estimate(7125), null, "Stale calibration must expire");
+});
+
+test("millisecond receiver ticks preserve calibration for sub-tick round trips", () => {
+  const clock = new SenderClock();
+  for (const now of [100, 1100, 2100]) clockExchange(clock, now, 500_000, 0.5, 0.5, 0);
+  // Both performance.now() readings can fall in the same tick while the sender
+  // measures a nonzero processing time in microseconds.
+  for (const [now, processing] of [[3100, 0.012], [4100, 0.999]]) {
+    const received = now + 500_000;
+    assert.ok(clock.accept(clockReply(clock.request(now), received, received + processing), now));
+    const estimate = clock.estimate(now);
+    assert.equal(estimate.rtt, 0);
+    assert.equal(estimate.uncertainty, 1);
+    assert.ok(Math.abs(clock.toReceiverTime(received, now).time - now) <= estimate.uncertainty);
+  }
+  assert.equal(clock.accept(clockReply(clock.request(5100), 505100, 505101), 5100), false);
+  assert.equal(clock.estimate(5100), null, "A full tick of excess processing invalidates calibration");
+});
+
+test("clock mapping reports asymmetry uncertainty and reconverges after a clock step", () => {
+  const clock = new SenderClock();
+  for (const now of [100, 1100, 2100]) clockExchange(clock, now, 500_000, 30, 2);
+  const mapped = clock.toReceiverTime(503_000, 2137);
+  assert.equal(mapped.time, 2986);
+  assert.ok(Math.abs(mapped.time - 3000) <= mapped.uncertainty);
+  clockExchange(clock, 3100, 510_000, 30, 2);
+  assert.equal(clock.estimate(3137), null, "A discontinuity invalidates the old estimate");
+  clockExchange(clock, 4100, 510_000, 30, 2);
+  clockExchange(clock, 5100, 510_000, 30, 2);
+  assert.equal(clock.toReceiverTime(513_000, 5137).time, 2986);
+});
+
+test("clock protocol rejects malformed, unsolicited, duplicate, stale and impossible replies", () => {
+  const clock = new SenderClock();
+  const request = clock.request(100);
+  const valid = clockReply(request, 1000, 1005);
+  assert.equal(clock.request(1099), null, "Requests are bounded to one per second");
+  for (const malformed of ["text", new ArrayBuffer(8), new ArrayBuffer(24)]) {
+    assert.equal(clock.accept(malformed, 125), false);
+  }
+  assert.ok(clock.accept(valid, 125));
+  assert.equal(clock.accept(valid, 125), false, "Duplicate response cannot count twice");
+  const next = clock.request(1100);
+  assert.equal(clock.accept(valid, 1125), false, "Wrong identity must not consume current request");
+  assert.ok(clock.accept(clockReply(next, 2000, 2005), 1125));
+  for (const [received, sent, elapsed] of [[0, 0, 25], [2, 1, 25], [1000, 2000, 25],
+    [1000, 1005, -1], [1000, 1005, 1001], [Number.MAX_SAFE_INTEGER / 1000 + 1, Number.MAX_SAFE_INTEGER / 1000 + 2, 25]]) {
+    const invalid = new SenderClock();
+    assert.equal(invalid.accept(clockReply(invalid.request(100), received, sent), 100 + elapsed), false);
+    assert.equal(invalid.estimate(200), null);
+  }
+});
+
+test("reset and expiry reject old responses and require new clock convergence", () => {
+  const clock = new SenderClock();
+  for (const now of [100, 1100, 2100]) clockExchange(clock, now);
+  const old = clockReply(clock.request(3100), 4000, 4005);
+  clock.reset();
+  assert.equal(clock.request(3200), null, "Reset must not bypass the request interval");
+  const current = clock.request(4100);
+  assert.equal(clock.accept(old, 4125), false);
+  assert.ok(clock.accept(clockReply(current, 5100, 5105), 4125));
+  assert.equal(clock.estimate(4125), null);
+  clockExchange(clock, 10_000);
+  assert.equal(clock.estimate(10_025), null);
+});
 
 class Video extends EventTarget {
   constructor() { super(); this.muted = true; this.srcObject = null; this.blockPlay = false; }
@@ -32,6 +128,64 @@ async function until(predicate) {
   const deadline = Date.now() + 1000;
   while (!predicate()) { assert.ok(Date.now() < deadline, "condition timed out"); await new Promise((resolve) => setTimeout(resolve, 5)); }
 }
+
+test("control channel calibration is optional, bounded and cleared on disconnect, close and replacement", async (t) => {
+  const peer = new Peer();
+  const player = new ViewerPlayer({ video: new Video(), peerFactory: () => peer,
+    streamFactory: () => new Stream(), pollMs: 5,
+    invoke: async (command, args) => command === "viewer_poll_signals" ? batch(args.generation) : undefined });
+  t.after(() => player.stop());
+  player.sync(session(1));
+  await until(() => peer.ondatachannel);
+  const channel = { label: "bootstrap-control", readyState: "open", bufferedAmount: 0, sent: [],
+    send(data) { this.sent.push(data); }, close() { this.readyState = "closed"; } };
+  peer.ondatachannel({ channel });
+  await until(() => channel.sent.length === 1);
+  const context = player.context;
+  assert.equal(context.dataReady, true, "Already-open channels are recognized");
+  assert.equal(channel.binaryType, "arraybuffer");
+  player.pollSenderClock(context);
+  assert.equal(channel.sent.length, 1, "A rapid poll must not flood control data");
+  const unknown = { label: "unrecognized", close() { this.closed = true; } };
+  peer.ondatachannel({ channel: unknown });
+  assert.equal(unknown.closed, true);
+  assert.equal(context.controlChannel, channel);
+  const lateMessage = channel.onmessage;
+  peer.connectionState = "disconnected";
+  peer.onconnectionstatechange();
+  lateMessage({ data: clockReply(channel.sent[0], 1000, 1005) });
+  assert.equal(context.senderClock.pending, null);
+  assert.equal(context.senderClock.estimate(performance.now()), null);
+  peer.connectionState = "connected";
+  peer.onconnectionstatechange();
+  channel.bufferedAmount = 8;
+  player.pollSenderClock(context);
+  assert.equal(channel.sent.length, 1, "Congestion must not enqueue calibration");
+  channel.onclose();
+  assert.equal(context.controlChannel, null);
+  assert.equal(context.dataReady, false);
+  assert.equal(channel.onmessage, null);
+  player.sync(session(2));
+  lateMessage({ data: clockReply(channel.sent[0], 1000, 1005) });
+  assert.equal(player.context.senderClock.estimate(performance.now()), null);
+  assert.equal(peer.closed, true);
+});
+
+test("clock congestion and repeated send failures cannot flood or stop playback", () => {
+  const player = new ViewerPlayer({ video: new Video() });
+  let attempts = 0;
+  const channel = { readyState: "open", bufferedAmount: 8,
+    send() { attempts++; throw new Error("channel closed during send"); } };
+  const context = { peer: new Peer(), controlChannel: channel, senderClock: new SenderClock() };
+  player.pollSenderClock(context);
+  assert.equal(attempts, 0);
+  channel.bufferedAmount = 0;
+  player.pollSenderClock(context);
+  player.pollSenderClock(context);
+  assert.equal(attempts, 1);
+  assert.equal(context.senderClock.pending, null);
+  assert.equal(context.peer.closed, false);
+});
 
 test("ICE is buffered until SDP is applied and local answer is sent before local ICE", async (t) => {
   const peer = new Peer();
@@ -313,7 +467,8 @@ const videoStats = (timestamp, frames, duration) => ({
   framesDecoded: frames, totalDecodeTime: duration,
   jitterBufferEmittedCount: frames, jitterBufferDelay: duration * 2,
 });
-const noTiming = { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null };
+const noTiming = { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null,
+  clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
 
 test("receiver timings use per-interval weighted averages in milliseconds", () => {
   const sample = timingSampler();

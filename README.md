@@ -16,6 +16,7 @@ The [GUI verification](docs/qa/gui-client-0.1.0-6bd1a31.md) and [native lifecycl
 - Source selection, stop/reset/reconnect, session diagnostics, and local preferences.
 - Optional absolute source timestamps in negotiated RTP metadata.
 - Receive-only RTCP clock exchange; browser capture-estimate accuracy remains unverified.
+- Sender clock calibration over the control channel, with RTT and estimated mapping uncertainty.
 - Optional receiver buffer/decode timings and estimated receive-to-display timing in milliseconds; end-to-end latency/A/V skew remain open.
 - Custom STUN/TURN configuration. Services and deployment defaults are not bundled.
 

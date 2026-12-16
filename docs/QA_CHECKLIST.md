@@ -52,6 +52,8 @@ The [M1-F1 receiver-timing slice](qa/M1-F1-receiver-timing.md) verifies optional
 
 Both Rust lockfiles are tracked; Debian and distribution builds must use them without regeneration. See [the dependency-resolution regression](BUGS.md#bug-031-debian-ci-resolves-incompatible-tauri-macros).
 
+The [sender-clock calibration slice](qa/M1-F1-sender-clock.md) verifies control-channel mapping, expiry/lifecycle handling and RTT/uncertainty diagnostics. Browser probes compare with the same-machine clock reference; arbitrary remote clock drift, source-frame correlation and end-to-end media measurements remain separate acceptance checks.
+
 The Ubuntu/macOS CI matrix runs root Rust/Node checks, plus `sh scripts/test-macos-capture.sh` on macOS. The separate [Debian container job](DEBIAN_CI.md) checks both workspaces, links the Tauri application and runs a real WebKitGTK startup/IPC/window-restoration smoke in Xvfb. It does not package Tauri or run native media/browser playback probes. Native extraction and codec tests use synthetic sample buffers/frames, not actual screen recording.
 
 Closed defects and their verification are summarized in [the bug register](BUGS.md#closed-issues). Keep detailed QA reports for unresolved investigations and incomplete acceptance; superseded reports remain accessible in Git history.

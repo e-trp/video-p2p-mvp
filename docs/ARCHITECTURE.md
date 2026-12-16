@@ -42,6 +42,8 @@ The host attaches H.264/Opus tracks and a bootstrap data channel before creating
 
 The viewer signaling pump runs independently of diagnostic Auto Refresh. Host negotiation requires refresh while offer/answer/ICE is in progress. Once connected, capture and publication run independently of GUI polling.
 
+The host's encrypted bootstrap control channel also answers bounded clock-calibration requests. The viewer maps sender Unix time into its performance clock using four timestamps; only fresh RTT/uncertainty diagnostics cross IPC. Media and per-frame capture correlation remain in the media path. Calibration is optional, generation-owned, and expires or resets on channel/peer loss; see [clock calibration](MEDIA_PIPELINE.md#sender-clock-calibration).
+
 ## Capture And Worker Lifecycle
 
 The macOS catalog reads CoreGraphics window/display metadata without initializing a ScreenCaptureKit client, with example-source fallback when enumeration is unavailable. Capture startup resolves native IDs through SCShareableContent. Linux discovers X11 metadata through `wmctrl` when possible. A fallback catalog or Linux permission/status scaffold does not imply working capture. After successful discovery, a failed refresh retains the last runtime source identities as `cachedruntime` with current permission/error diagnostics. It does not replace the selection with an example source. Lost/unknown permission stops capture; successful discovery that confirms source removal stops/rebinds the selection.

@@ -6,6 +6,7 @@ use media_codec::{EncodedAudioPacket, EncodedVideoFrame, H264_FMTP};
 mod capture_time;
 mod clock_sync;
 mod keyframe;
+mod sender_clock;
 use keyframe::KeyframeRecovery;
 use std::collections::HashMap;
 use std::error::Error;
@@ -292,6 +293,7 @@ impl TransportSession {
                 .block_on(peer_connection.create_data_channel("bootstrap-control", None))
                 .map_err(map_webrtc_error)?;
             install_data_channel_callbacks(&data_channel, &shared);
+            sender_clock::install(&data_channel);
         }
 
         Ok(Self {

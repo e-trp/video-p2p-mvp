@@ -93,6 +93,7 @@ const player = new ViewerPlayer({ video, invoke, peerFactory: (config) => {
 } });
 const frameEvidence = { callbackApi: typeof video.requestVideoFrameCallback === "function", callbacks: 0,
   captureCallbacks: 0, captureAfterReceive: 0, last: null };
+const remoteClockHistory = [];
 let frameHandle = null;
 function observeFrame(_now, metadata) {
   frameEvidence.callbacks++;
@@ -142,7 +143,13 @@ try {
     const deadline = Date.now() + 12000;
     let reports;
     do {
-      reports = remoteClockReports(await player.context.peer.getStats());
+      const stats = await player.context.peer.getStats();
+      reports = remoteClockReports(stats);
+      // Retain every remote-outbound field on failure, including cumulative
+      // measurements when the browser omits the latest roundTripTime.
+      remoteClockHistory.push({ atMs: performance.now(), reports: [...stats.values()]
+        .filter((stat) => stat.type === "remote-outbound-rtp") });
+      if (remoteClockHistory.length > 120) remoteClockHistory.shift();
       if (clockExchangeReady(reports)) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     } while (Date.now() < deadline);
@@ -161,6 +168,7 @@ try {
   const frameTimingSupported = frameMetadata && [frameMetadata.receiveTime, frameMetadata.presentationTime,
     frameMetadata.expectedDisplayTime].every(Number.isFinite);
   if (frameTimingSupported) supportedTimings.push("video_receive_to_display_ms");
+  supportedTimings.push("clock_sync_rtt_ms", "clock_sync_uncertainty_ms");
   const timingDeadline = Date.now() + 5000;
   let timingSnapshot;
   do {
@@ -173,6 +181,14 @@ try {
   }
   if (!frameTimingSupported && timingSnapshot.timing.video_receive_to_display_ms !== null) {
     throw new Error("Unavailable frame timing must remain null");
+  }
+  // Both probe processes share this machine's wall clock. This is a local
+  // calibration oracle only; it is not a remote-host or media-latency assertion.
+  const mappingNow = performance.now();
+  const senderClockMapping = player.context.senderClock.toReceiverTime(Date.now(), mappingNow);
+  const mappingErrorMs = senderClockMapping ? Math.abs(senderClockMapping.time - mappingNow) : null;
+  if (!senderClockMapping || mappingErrorMs > senderClockMapping.uncertainty + 5) {
+    throw new Error("Sender clock mapping disagrees with local clock oracle: " + JSON.stringify({ senderClockMapping, mappingNow, mappingErrorMs }));
   }
   const captureTimeUri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time";
   const captureTimeNegotiation = {
@@ -192,7 +208,8 @@ try {
     throw new Error("Synthetic host did not offer RTCP RRTR: " + JSON.stringify(clockSync));
   }
   const receiverTiming = { supported: supportedTimings, timing: timingSnapshot.timing,
-    frameEvidence: structuredClone(frameEvidence), captureTimeNegotiation, clockSync };
+    frameEvidence: structuredClone(frameEvidence), captureTimeNegotiation, clockSync,
+    senderClockMapping: { ...senderClockMapping, errorMs: mappingErrorMs } };
   let signalingLoss = null;
   if (${signalingDisconnectMode}) {
     const peer = player.context.peer;
@@ -236,7 +253,11 @@ try {
     && result.cleanup.signalingState === "closed" && result.cleanup.tracks.every((track) => track.state === "ended");
   await audio.close();
   finish(result);
-} catch (error) { player.stop(); finish({ error: String(error.message ?? error), answerShape, frameEvidence, codecs: globalThis.RTCRtpReceiver?.getCapabilities?.("video")?.codecs }); }
+} catch (error) {
+  player.stop();
+  finish({ error: String(error.message ?? error), answerShape, frameEvidence, remoteClockHistory,
+    codecs: globalThis.RTCRtpReceiver?.getCapabilities?.("video")?.codecs });
+}
 </script>`;
 
 try {
@@ -283,9 +304,9 @@ try {
           return;
         }
         response.end(JSON.stringify({ result: command === "host_snapshot" ? hostReport : await bridge.invoke(command, args) }));
-      } else if (request.url === "/viewer-player.mjs") {
+      } else if (["/viewer-player.mjs", "/sender-clock.mjs"].includes(request.url)) {
         response.setHeader("Content-Type", "text/javascript");
-        response.end(await readFile(resolve(root, "apps/desktop/public/viewer-player.mjs")));
+        response.end(await readFile(resolve(root, "apps/desktop/public", request.url.slice(1))));
       } else { response.setHeader("Content-Type", "text/html"); response.end(html); }
     } catch (error) { response.end(JSON.stringify({ error: String(error.message ?? error) })); }
   });

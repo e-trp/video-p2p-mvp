@@ -1,4 +1,6 @@
 // A receive-only WebRTC peer: the WebView owns jitter buffering, decoding and A/V output.
+import { SenderClock } from "./sender-clock.mjs";
+
 export class ViewerPlayer {
   constructor({ video, invoke, onStatus = () => {}, peerFactory, streamFactory, pollMs = 100, statsMs = 1000 }) {
     this.video = video;
@@ -33,6 +35,7 @@ export class ViewerPlayer {
       timer: null, wake: null,
       timingHistory: new Map(),
       frameObserver: null,
+      senderClock: new SenderClock(), controlChannel: null,
     };
     this.context = context;
     this.video.muted = true;
@@ -89,6 +92,7 @@ export class ViewerPlayer {
   closeContext(context) {
     context.closed = true;
     this.stopFrameObservation(context);
+    this.closeControlChannel(context);
     if (context.timer !== null) clearTimeout(context.timer);
     context.wake?.();
     if (context.peer) {
@@ -173,19 +177,55 @@ export class ViewerPlayer {
       }
     };
     context.peer.ondatachannel = (event) => {
-      event.channel.onopen = () => { if (this.current(context)) context.dataReady = true; };
-      event.channel.onclose = () => { context.dataReady = false; };
+      if (!this.current(context) || event.channel.label !== "bootstrap-control" || context.controlChannel) {
+        event.channel.close();
+        return;
+      }
+      const channel = event.channel;
+      context.controlChannel = channel;
+      channel.binaryType = "arraybuffer";
+      const current = () => this.current(context) && context.controlChannel === channel;
+      channel.onopen = () => { if (current()) context.dataReady = true; };
+      context.dataReady = channel.readyState === "open";
+      channel.onmessage = (event) => {
+        if (current() && context.peer.connectionState === "connected") context.senderClock.accept(event.data, performance.now());
+      };
+      channel.onclose = channel.onerror = () => { if (current()) this.closeControlChannel(context); };
     };
     context.peer.onconnectionstatechange = () => {
       if (!this.current(context)) return;
       if (context.peer.connectionState === "connected") this.observeFrames(context);
-      else this.stopFrameObservation(context);
+      else {
+        this.stopFrameObservation(context);
+        context.senderClock.reset();
+      }
       if (context.peer.connectionState === "failed") {
         void this.fail(context, new Error("Peer connection failed. Reconnect both peers to retry."));
         return;
       }
       this.notify(context);
     };
+  }
+
+  closeControlChannel(context) {
+    const channel = context.controlChannel;
+    context.controlChannel = null;
+    context.dataReady = false;
+    context.senderClock.reset();
+    if (channel) {
+      channel.onopen = channel.onmessage = channel.onclose = channel.onerror = null;
+      channel.close();
+    }
+  }
+
+  pollSenderClock(context) {
+    const channel = context.controlChannel;
+    if (context.peer.connectionState !== "connected" || channel?.readyState !== "open" || channel.bufferedAmount !== 0) return;
+    const request = context.senderClock.request(performance.now());
+    if (request) {
+      try { channel.send(request); }
+      catch { context.senderClock.reset(); /* Optional clock exchange cannot fail media. */ }
+    }
   }
 
   clearFrameTiming(context) {
@@ -283,6 +323,7 @@ export class ViewerPlayer {
         await this.accept(context, signal);
       }
       if (!this.current(context)) return;
+      this.pollSenderClock(context);
       if (Date.now() - context.lastStats >= this.statsMs) {
         const stats = await context.peer.getStats();
         if (!this.current(context)) return;
@@ -320,7 +361,8 @@ function emptyReport() {
 }
 
 function emptyTiming() {
-  return { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null };
+  return { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null,
+    clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
 }
 
 // Cumulative WebRTC durations are seconds. Difference matching per-stream counters
@@ -337,6 +379,11 @@ function collectTiming(stats, peer, context) {
     observer.count = 0;
   }
   if (peer.connectionState !== "connected") return emptyTiming();
+  const clock = context.senderClock?.estimate(performance.now());
+  if (clock) {
+    result.clock_sync_rtt_ms = clock.rtt;
+    result.clock_sync_uncertainty_ms = clock.uncertainty;
+  }
   const metrics = [
     ["video_jitter_buffer_ms", "video", "jitterBufferDelay", "jitterBufferEmittedCount"],
     ["audio_jitter_buffer_ms", "audio", "jitterBufferDelay", "jitterBufferEmittedCount"],
