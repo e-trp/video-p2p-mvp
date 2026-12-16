@@ -1,12 +1,27 @@
 # QA Checklist
 
-This is a set of checks to perform, not a record that manual QA has passed. Real macOS capture/permissions, packaged playback, Linux playback, different networks, and performance measurements remain open in [TODO](../todo.md).
+Use this checklist to choose and run a test. [TODO](../todo.md#baseline-qa-prerequisites) tracks unfinished acceptance. The [bug register](BUGS.md#current-issues) holds failures, reproduction steps and closure criteria.
 
-For each manual run, record commit/build, OS/WebView version, source type, monitor/audio setup, network/ICE servers, steps, result, and logs for any failure. Mark a scenario complete only after recording its result.
+## Choosing a Check
 
-Before classifying a macOS capture failure as a product defect, identify the exact executable/bundle, bundle identifier/signature, launch method (direct executable or LaunchServices), and observed permission state for that launch context. An installed application's Screen Recording grant does not establish the permission state of a separately built or copied QA executable. Keep direct-build checks and installed-application acceptance separate. Classify confirmed permission failures as environment/permission blockers; when attribution is uncertain, record the observed failure and unknown cause rather than claiming a code defect. Do not create a product bug solely from a failure under a different, unverified permission context.
+Follow the linked build and environment instructions before running a scenario from the repository root.
 
-Record observed defects and intermittent failures in the [bug register](BUGS.md), with their owning feature IDs. Link QA evidence to permanent bug IDs; a successful retry alone does not close a bug. Missing implementation and never-run QA remain in TODO/checklist.
+| Question | Procedure | Required observation |
+| --- | --- | --- |
+| Can the browser play and recover synthetic media? | [WKWebView and Chrome probes](VIEWER_PLAYBACK.md#verification), normal and `--keyframe-recovery` | Decoded pixels, nonzero PCM, recovery after initial keyframe loss in recovery mode, successful cleanup |
+| Do Tauri controls keep their state? | [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner), `--scenario controls`, `source-picker`, `preferences` and `window-visibility` | Correct source ID, saved preferences, errors visible, hidden window restored without replacing the session |
+| Does real macOS capture reach the viewer? | [Native desktop runner](GUI_TAURI.md#native-desktop-playback-qa), default and `--source-lifecycle` | Moving pixels and PCM with audio enabled, no audio packets on opt-out, source switch and return on the same viewer, clean Stop |
+| Is the selected application's audio isolated? | [Concurrent audio fixtures](MACOS_CAPTURE.md#verification) | Silent source delivers silent buffers while the other plays a tone |
+| Are the timing diagnostics available? | [Browser probes](VIEWER_PLAYBACK.md#verification) with `--clock-sync` and [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner) with `--scenario viewer` | Audio and video RTCP round trips, finite frame estimates, fresh calibration through pause and cleared diagnostics on Stop. End-to-end accuracy remains open |
+| Does the Debian package play a second session? | [Package checks](DISTRIBUTION.md#local-packaging-and-verification) and [manual reconnect](#debian-viewer-reconnect) | Moving video and selected audio before and after reconnect. The [Debian shell test](DEBIAN_CI.md) only covers startup and controls |
+
+## Recording Results
+
+For automation, identify the tested commit, platform, tracked command and arguments, expected outcome and observed result. Include the build steps or link to the guide. Record missing prerequisites and failed attempts. A successful retry alone cannot close a bug.
+
+For manual checks, record the application build, OS and WebView version, source, monitors, audio devices, network and ICE settings, steps and visible or audible outcome. Include the relevant error or measurement directly. Remove credentials and unrelated user content.
+
+Use the commit message for routine results and the bug register for defects. If a one-off tool exposed a symptom, describe the conditions and uncertainty. To count it as a regression check, commit the test or document repeatable manual steps and verify them. Local log paths and pass counts alone cannot establish acceptance.
 
 ## Full-Project QA and Version Gate
 
@@ -16,7 +31,7 @@ Follow the [version/tag policy](../AGENTS.md#commits-versions-and-git-tags) and 
 2. Run every automated check and available native/browser probe, then review every manual section below. Exercise all implemented paths and regression scenarios on supported systems, including packaged apps where supported.
 3. Record each scenario as `PASS`, `FAIL`, `BLOCKED`, `NOT RUN`, or `N/A`, with evidence or a reason. Future capabilities outside the declared release scope may be `N/A`; missing hardware, OS, permissions, or network access for a required scenario is `BLOCKED`.
 4. Fix failures and rerun affected checks. Required `FAIL`, `BLOCKED`, or `NOT RUN` results and unresolved bugs affecting required release scenarios keep the release gate open and prevent a version tag. A deferred replacement must meet the bug's regression/closure criteria. Passing synthetic probes does not close actual capture/device/network QA.
-5. Save an English QA record under `docs/qa/` named for the candidate version and tested commit, such as `v0.2.0-<commit>.md`. Include the fields and scenario table below. Update TODO's checkpoint with the record, covered IDs, and gate result; reset the feature counter only after a passing full run.
+5. Add an English checkpoint section to this checklist for the candidate version and tested commit. Use the fields and scenario table below. Update TODO's checkpoint with the record, covered IDs, and gate result; reset the feature counter only after a passing full run.
 6. Commit the version metadata, release notes, and QA record. The record must identify the tested tree; any later code/config/version changes require revalidation. Create the annotated `vMAJOR.MINOR.PATCH` tag on the resulting release commit after the gate passes. Save evidence/bundles, stop test processes, and clean both workspaces.
 
 QA record fields: version/milestone, tested commit and any uncommitted version diff, build/bundle identifier, completed feature IDs, related bug IDs and closure evidence, OS/WebView/browser versions, source/monitor/audio setup, network/ICE servers, exact commands and results, regression notes, known limitations, and release-gate decision. Record-only changes after testing must be distinguishable from changes to the tested code/configuration.
@@ -27,8 +42,6 @@ QA record fields: version/milestone, tested commit and any uncommitted version d
 | Each manual scenario below | OS, source/audio/network setup | PASS / FAIL / BLOCKED / NOT RUN / N/A | Steps, observations, and logs or scope reason |
 
 There are currently no passing full-project release QA records. The `0.1.0` baseline remains untagged and required manual checks remain open.
-
-The [2026-10-12 follow-up](qa/gui-client-0.1.0-6bd1a31.md) verifies the ICE and foreground-fixture fixes with all 32 checks passing in debug and in two full bundled runs. Synthetic desktop video/audio now decodes. Actual Screen Recording/device/network/distribution scenarios remain open, so this is still not a passing full-project release checkpoint.
 
 ## Automated Checks
 
@@ -46,23 +59,14 @@ node --test apps/desktop/tests/viewer-player.test.mjs
 node --test scripts/probe-cleanup.test.mjs
 python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 python3 -B -m unittest discover -s scripts -p test_distribution.py
+python3 -B -m unittest discover -s scripts -p test_linux_runtime.py
 ```
-
-The [M1-F1 receiver-timing slice](qa/M1-F1-receiver-timing.md) verifies optional interval measurements through browser reports, validated Rust snapshots and real Tauri diagnostic rows, including unavailable values after Stop. The [frame-presentation slice](qa/M1-F1-frame-timing.md) adds optional receive-to-display estimates and verifies pause/Stop clearing separately. The [absolute-source timestamp slice](qa/M1-F1-capture-time.md) covers capture-clock conversion, codec propagation and negotiated RTP metadata. The [clock-exchange slice](qa/M1-F1-clock-sync.md) adds receive-only RTCP round trips and frame-estimate availability checks. These checks do not establish capture-to-render latency or A/V skew.
 
 Both Rust lockfiles are tracked; Debian and distribution builds must use them without regeneration. See [the dependency-resolution regression](BUGS.md#bug-031-debian-ci-resolves-incompatible-tauri-macros).
 
-The [sender-clock calibration slice](qa/M1-F1-sender-clock.md) verifies control-channel mapping, expiry/lifecycle handling and RTT/uncertainty diagnostics. Browser probes compare with the same-machine clock reference; arbitrary remote clock drift, source-frame correlation and end-to-end media measurements remain separate acceptance checks.
-
 The Ubuntu/macOS CI matrix runs root Rust/Node checks, plus `sh scripts/test-macos-capture.sh` on macOS. The separate [Debian container job](DEBIAN_CI.md) checks both workspaces, links the Tauri application and runs a real WebKitGTK startup/IPC/window-restoration smoke in Xvfb. It does not package Tauri or run native media/browser playback probes. Native extraction and codec tests use synthetic sample buffers/frames, not actual screen recording.
 
-Closed defects and their verification are summarized in [the bug register](BUGS.md#closed-issues). Keep detailed QA reports for unresolved investigations and incomplete acceptance; superseded reports remain accessible in Git history.
-
-December 2 maintenance verification: all 20 macOS mandatory/supplemental commands pass, including both workspaces and four browser modes; Debian locked checks and 3/3 GUI checks pass. Logs are retained under `/private/tmp/video-p2p-ci-46609207849/` and `artifacts/bug031-debian-20261202/`. Both local and container workspaces are cleaned. Documentation checks pass for 250 local links/anchors, 59 shell blocks and the tracked-text language scan. QA compaction preserves open investigations; this is not a full-project release checkpoint.
-
-For synthetic decoded playback/recovery in WKWebView and Chromium, follow [viewer verification](VIEWER_PLAYBACK.md#verification). These probes verify pixels, Opus PCM, RTCP recovery, and cleanup; they do not establish actual capture, audible devices, user gestures, or cross-network behavior.
-
-For production DOM handlers and IPC inside real Tauri windows, follow the [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner). Preserve the runner's failed evidence and leave dependent media scenarios blocked when decoding never starts.
+On macOS, also run the [native extraction and four browser commands](../AGENTS.md#mandatory-checks-for-every-completed-change). The [viewer guide](VIEWER_PLAYBACK.md#verification) lists playback prerequisites and optional diagnostics. Check [Tauri DOM and IPC](GUI_TAURI.md#real-tauri-gui-regression-runner) separately.
 
 [AGENTS.md](../AGENTS.md) requires formatting/lint/tests for each completed change, all available macOS native/browser probes, documentation updates, and cleanup after the checks. Save results and any needed release bundles, stop test processes, then clean both workspaces:
 
@@ -72,10 +76,6 @@ cargo clean --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
 Clean removes built binaries, so run it after playback probes. Rebuild before another test/probe run; never clean while Cargo or test processes are active.
-
-The [native desktop playback record](qa/native-desktop-playback-0.1.0-c0d19af.md) verifies actual ScreenCaptureKit fixture pixels/PCM through two local Tauri clients, audio opt-out, programmatic mute controls and Stop cleanup. This focused run leaves physical output, trusted gestures, permission transitions and broader source/device scenarios open.
-
-The [BUG-015 closure](BUGS.md#bug-015-transient-catalog-failure-replaces-the-selected-source) verifies failed-refresh state retention. The [2026-11-03 bundle comparison](qa/native-lifecycle-2026-11-03.md) additionally passes actual switch/restore/closure with pixels/PCM on the same viewer peer, and verifies the permission-required UI path before the user's grant. The [BUG-016 closure](BUGS.md#bug-016-native-capture-fails-when-starting-a-replacement-source) verifies shared-path standalone restart. Intermittent initial LaunchServices negotiation (BUG-023), explicit denial/regrant transitions and wider source/device coverage remain open. [BUG-022 closure](BUGS.md#bug-022-native-lifecycle-qa-cannot-restore-hidden-windows) tracks the native QA visibility repair.
 
 ## Backend Negotiation Smoke Test
 
@@ -102,9 +102,24 @@ Verify offer/answer/ICE reaches a connected peer and the optional host burst inc
 
 ## macOS Actual Capture And Publication — Manual
 
-See [capture guide](MACOS_CAPTURE.md) for permission/source details.
+See the [capture guide](MACOS_CAPTURE.md) for source types and the CLI probe.
 
-- [ ] Test denied access, grant, relaunch if required, catalog refresh, and retry on app/CLI.
+### macOS Launch and Permissions
+
+1. Record the executable path, bundle identifier, signature, launch method and Screen Recording state for each client. Use a test application and a source you can safely share. A copied or rebuilt executable may require its own grant.
+2. With access missing, check the catalog and try **Prepare Host** followed by **Start Native Capture**. Stop and try **Start Host Prototype**. Both paths should report the permission problem and leave capture inactive. Record explicit denial separately from an unrequested permission. The [controls scenario](GUI_TAURI.md#real-tauri-gui-regression-runner) requires a fallback catalog for its blocked-capture check.
+3. After the user grants access, relaunch if required, refresh the catalog and select the intended native source. Expect the host to report granted access and running capture. Repeat denial, grant and retry for the [CLI probe](MACOS_CAPTURE.md#verification) under its own permission context.
+4. For [BUG-023](BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation), launch both clients through LaunchServices. After building the [QA bundle](GUI_TAURI.md#real-tauri-gui-regression-runner), run `open -n apps/desktop/src-tauri/target/release/bundle/macos/VideoP2P.app` twice from the repository root. Check that two separate processes start. Run the window check below on the first attempt after grant. Record both peers' states before closing either one. Compare with direct executable launches of the same build. Keep each attempt separate. The native runner launches both clients directly even with `--binary`.
+
+### macOS Window Playback
+
+1. Follow the [desktop session steps](USER_GUIDE.md#start-a-real-desktop-session) with a dedicated TextEdit window. If two clients are already open, use them as host and viewer. Verify the selected window ID. Type a unique line and confirm it appears in the viewer.
+2. After connection, turn off host Auto Refresh. Change the line and confirm the viewer displays the new content.
+3. Click **Stop Capture**, change the text again and check that the viewer receives no update. Click **Start Native Capture** and confirm the latest text appears without rejoining.
+4. Click **Stop** on the viewer and refresh twice. The player should stay closed. Stop the host and verify capture ends. A muted viewer leaves audible output untested.
+
+### Further Capture Checks
+
 - [ ] Select real window, application-per-display, and display sources on single/multiple monitors.
 - [ ] Change source content; confirm capture is running and raw video summaries arrive.
 - [ ] Play audio with Include Audio on (macOS 13+); confirm buffers and selected-source audio behavior.
@@ -143,13 +158,19 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 - [ ] Save non-default room/signaling/ICE/source/audio/Auto Refresh settings; restart and verify restoration from `session.conf`.
 - [ ] Verify Reset reloads preferences rather than deleting them. Test fresh defaults using an isolated config directory.
 
-## Linux — Manual / Blocked By Missing Implementation
+## Linux — Manual
 
-Current checks cover only X11 `wmctrl` metadata/fallback, source selection, and structured scaffold status. Do not interpret granted catalog permission as functioning capture.
+### Debian Viewer Reconnect
 
-- [ ] After implementation, validate GNOME Wayland and KDE Wayland portal permission/source selection, PipeWire video/audio, and cleanup.
-- [ ] After implementation, validate X11 media fallback and Linux video encoding.
-- [ ] Validate WebView H.264/Opus support, playback, and unsupported-codec error handling on Linux.
+1. Use the [Debian 13 amd64 package launcher](DISTRIBUTION.md#installing-a-debian-package). Record the package checksum, desktop session and window focus. Prepare a macOS host with a changing window and a recognizable audio signal. Use a signaling address reachable from both machines.
+2. Join the same room from Debian. Confirm visible changes and enable sound to check the selected signal. Refresh diagnostics and record received RTP and decoded frames. Stop the viewer and verify the player closes.
+3. Stop and prepare the host again in the same room, then start native capture. Keep the ordinary Debian window in the foreground and click **Reconnect**. Verify fresh changes and audio again. Stop both clients. Repeat with a background window as a separate observation.
+4. If packets increase but decoded frames stay at zero, record the live player state, refreshed counters and host publication progress for [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer). An unavailable WebRTC API, a stalled host and missing rendered pixels are distinct failures.
+
+### Linux Hosting
+
+- [ ] After implementation, validate GNOME Wayland and KDE Wayland portal permission, source selection, capture, audio and cleanup.
+- [ ] After implementation, validate X11 capture fallback, source selection, H.264 encoding and remote playback. Current Linux source discovery supplies metadata only.
 
 ## Cross-Network And Performance — Manual
 

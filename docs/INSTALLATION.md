@@ -2,7 +2,7 @@
 
 ## Scope And Dependencies
 
-This is a development prototype, not a validated signed release. macOS capture/encoding and desktop viewer playback are implemented; actual capture/packaged behavior still need QA. Linux capture/video encoding are absent; Debian 13 amd64 packages include a private WebRTC engine, with focused playback evidence and remaining limits in [package QA](qa/BUG-028-bundled-runtime.md).
+This development build supports macOS hosting and WebView playback. Linux capture and encoding are unavailable. Debian 13 amd64 packages include a WebRTC engine. See [known viewer limitations](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) and the [packaged release checks](QA_CHECKLIST.md#packaged-release--manual).
 
 Required for development:
 

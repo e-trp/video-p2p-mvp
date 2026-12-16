@@ -41,8 +41,6 @@ This checks the Linux build and desktop shell under a virtual X11 display. It do
 
 The image uses the [official Rust](https://github.com/rust-lang/docker-rust) and [Node](https://github.com/nodejs/docker-node) Debian images, with the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). Debian's release family is documented in the [Debian 13 release information](https://www.debian.org/releases/trixie/).
 
-Local outcomes, failed setup attempts and the separate macOS regression gate are recorded in [Debian task QA](qa/debian-0.1.0-0e5967e.md).
-
 The [BUG-031 dependency-resolution record](BUGS.md#bug-031-debian-ci-resolves-incompatible-tauri-macros) explains why the desktop lockfile is tracked: a fresh hosted build previously combined Tauri 2.11.6 with macros 2.8.0, whose generated menu code referenced a missing error variant. The committed graph preserves the previously tested Tauri 2.10.3 / macros 2.5.5 pair; this is a build reproducibility repair, not a Linux media fix.
 
-December 2, 2026 verification of `f98a79e`: a fresh Debian 13 arm64 image passes every `check-debian.sh` step, including 3/3 actual GUI checks; both retained lockfiles are byte-identical to the source files. Logs, toolchain versions and cleanup results are in `artifacts/bug031-debian-20261202/`. The original failed hosted artifacts and local negative-control/macOS results are retained under `/private/tmp/video-p2p-ci-46609207849/`. Hosted amd64 acceptance of this repair remains NOT RUN; no push or dispatch was performed.
+Hosted amd64 acceptance of the lockfile repair remains open. Check the revision and architecture in the CI results before applying a local result to another build.

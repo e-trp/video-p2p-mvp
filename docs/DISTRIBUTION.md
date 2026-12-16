@@ -47,7 +47,7 @@ The Linux platform override selects `deb` and declares mandatory runtime `Depend
 
 Linux packages include a private GTK3 WebKitGTK 2.54.3 built with WebRTC enabled, its helper processes, and the matching source archive and build script. `scripts/build-linux-webkit.sh` verifies the pinned upstream source SHA-256; CI caches only the installed runtime and source. `scripts/bundle-linux-webkit.py` installs them under `/usr/lib/video-p2p/webkit`, relocates the application binary beside them, and generates a launcher that selects the private libraries, helper processes and injected bundle. System WebKit is preserved. `dpkg-shlibdeps` derives the additional runtime dependencies from every packaged ELF. The source archive, including upstream license notices, is under `/usr/share/doc/video-p2p/webkit`.
 
-The system Debian 13 engine still lacks `RTCPeerConnection`; GStreamer packages alone cannot add omitted engine code. The player also attaches populated media streams so WebKit discovers incoming video/audio tracks. Focused Mac-to-Debian fixture results and outstanding acceptance are recorded in [BUG-028 package verification](qa/BUG-028-bundled-runtime.md). Linux capture/encoding, wider distribution/device/network acceptance and Linux ARM packaging remain incomplete.
+The Debian 13 system WebKitGTK builds tested under [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) lacked `RTCPeerConnection`. Installing GStreamer packages alone cannot add the missing engine code. Run the [Debian viewer check](QA_CHECKLIST.md#debian-viewer-reconnect) against the packaged launcher to test playback and reconnect.
 
 Desktop installers do not include a running signaling service. Deploy/run `signaling-server` separately and configure its reachable address as described in [networking](NETWORKING.md).
 
@@ -95,4 +95,4 @@ python3 -B -m unittest discover -s scripts -p test_distribution.py
 python3 -B -m unittest discover -s scripts -p test_linux_runtime.py
 ```
 
-See [the task QA record](qa/distribution-0.1.0-2da6be6.md) for executed checks and unverified hosted/install scenarios. Official references: [Tauri GitHub distribution](https://v2.tauri.app/distribute/pipelines/github/), [Debian compatibility](https://v2.tauri.app/distribute/debian/), and [macOS signing](https://v2.tauri.app/distribute/sign/macos/).
+For hosted builds and installation acceptance, follow the [packaged release checklist](QA_CHECKLIST.md#packaged-release--manual). See also [Tauri GitHub distribution](https://v2.tauri.app/distribute/pipelines/github/), [Debian compatibility](https://v2.tauri.app/distribute/debian/), and [macOS signing](https://v2.tauri.app/distribute/sign/macos/).

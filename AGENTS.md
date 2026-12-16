@@ -78,7 +78,7 @@ References: [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and [Git 
 - After each completed change, review the affected guides, README, TODO, and relevant bug entries. Correct or remove outdated statements, commands, and duplication. If the existing content remains accurate, record that review in the final report.
 - Keep README concise with status and entry points, `docs/` focused on each topic, and TODO focused on progress and remaining work. Avoid duplicating development history across them.
 - Use `[x]` in TODO only under **FULLY COMPLETED**. Describe partial work as incomplete; use `[ ]` for missing implementation and outstanding QA, keeping them distinct.
-- Update the appropriate implementation guide or validation/checklist. Record commands actually executed, results, and limitations; planned/skipped checks cannot be recorded as successful.
+- Update the appropriate implementation guide or validation/checklist. Record the commands actually run, their results and limitations. Never count planned or skipped checks as successful. Cite commands that use tracked tools with documented prerequisites, or give manual steps and observable acceptance criteria. A one-off script or machine-local log alone cannot support a PASS or bug closure. Record such observations with their limits. Keep routine check results in the commit message, bug findings in the register and full-project checkpoints in the [QA checklist](docs/QA_CHECKLIST.md#full-project-qa-and-version-gate).
 - Verify command examples, UI labels, defaults, and constraints against the code. Check relative links/anchors and shell-block syntax.
 
 ## Mandatory Checks for Every Completed Change

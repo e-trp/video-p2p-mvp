@@ -21,7 +21,7 @@ Use `[x]` only for fully completed results. `[ ]` marks outstanding work. Runtim
 | Newly completed feature IDs since adopting this policy | None — `0/5`; the existing inventory is the baseline |
 | Last passing full-project QA checkpoint | None; automated checks alone do not satisfy manual QA |
 | Next feature milestone | M1, after actionable bugs; baseline macOS capture/playback QA is the first feature prerequisite |
-| Release gate | Open; current [bugs](docs/BUGS.md#current-issues), OS/device/network scenarios and distribution acceptance remain outstanding; scoped evidence is in [QA](docs/QA_CHECKLIST.md) |
+| Release gate | Open; current [bugs](docs/BUGS.md#current-issues), OS/device/network scenarios and distribution acceptance remain outstanding; see the [QA procedures](docs/QA_CHECKLIST.md#choosing-a-check) |
 
 Update this checkpoint as feature IDs are completed. Keep ordinary task commits separate. Run full QA at each milestone, before any version tag, and at five newly completed features at the latest. Record the covered IDs and reset the counter only after a passing full QA run. Documentation, refactoring, and fixes do not count as features. Tag only a verified release commit; a docs-only update keeps `0.1.0`.
 
@@ -46,13 +46,13 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 - [x] Packed BGRA with timestamps, incomplete-frame filtering, and aspect-ratio preservation; macOS 13+ PCM conversion to interleaved float32, 48 kHz/stereo.
 - [x] Shared-path standalone host/viewer capture restart uses CoreGraphics metadata discovery without creating a second ScreenCaptureKit client.
 - [x] Standalone capture probe reports validated PCM peak/RMS, distinguishes required signal from permitted silence, and has portable tests plus an opt-in real-source regression runner.
-- [x] Concurrent native audio isolation runner uses independently launched application bundles, checks window/application silence while another source plays a tone, and verifies audio opt-out (BUG-014 closed.
+- [x] Concurrent native audio isolation runner uses independently launched application bundles, checks window/application silence while another source plays a tone, and verifies audio opt-out (BUG-014 closed).
 - [x] Native bounded queues: latest video frame and up to 32 audio buffers; permission-free extraction/lifecycle tests.
 - [x] VideoToolbox H.264 Constrained Baseline, SPS/PPS/IDR, Annex B, resize/odd-dimension handling, and PTS/buffer validation; actual encoder tests with synthetic frames.
 - [x] Vendored Opus, 20 ms packet aggregation, timestamp/discontinuity handling, and actual encode/decode tests.
 - [x] Continuous capture/encode/publish worker independent of GUI refresh; source/audio validation, encoding only with a connected peer, and stop/join before replacing sources/sessions/runtimes.
 - [x] Synthetic capture → native H.264/Opus → local WebRTC/RTP tests, including stop/restart and audio opt-out.
-- [x] Opt-in real macOS fixture → Tauri host → Tauri viewer checks verify decoded pixels/PCM, audio opt-out, muted startup, programmatic sound controls and Stop cleanup; see [native desktop playback QA](docs/qa/native-desktop-playback-0.1.0-c0d19af.md). Physical output and trusted gestures remain separate.
+- [x] Opt-in real macOS fixture → Tauri host → Tauri viewer checks verify decoded pixels/PCM, audio opt-out, muted startup, programmatic sound controls and Stop cleanup; see [native desktop playback QA](docs/GUI_TAURI.md#native-desktop-playback-qa). Physical output and trusted gestures remain separate.
 
 ### Desktop Viewer and Recovery
 
@@ -63,8 +63,8 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 - [x] **BASE-VIEWER-PROBES:** Synthetic WKWebView/Chromium playback probes: decoded dimensions/pixels, nonzero Opus PCM, and media cleanup after stop/refresh.
 - [x] Bounded probe startup and connection-relative streaming lifetime, with four portable regression tests, slow-start verification under compilation load, and failure diagnostics.
 - [x] Bounded browser-probe teardown and temporary-profile removal, with portable late-write, helper-lifetime and failure-boundary regressions.
-- [x] Failed browser probes retain playback and cleanup errors, signal targets, owned-process and display diagnostics in `failure.json`; controlled failure-report checks are recorded in [BUG-025 investigation](docs/qa/BUG-025-probe-diagnostics.md). The intermittent failure remains unresolved; diagnostics do not count as a feature.
-- [x] Browser cleanup handles the reproduced macOS zombie-child reaping race with a bounded wait and requires the entire process group to disappear; live-process and helper permission failures remain errors. See [BUG-025 child-reaping verification](docs/qa/BUG-025-child-reaping.md); separate Chrome audio/display failures remain unresolved.
+- [x] Failed [browser probes](docs/VIEWER_PLAYBACK.md#verification) retain playback and cleanup errors, signal targets, owned-process and display diagnostics in `failure.json`.
+- [x] [Browser cleanup](scripts/probe-cleanup.test.mjs) handles a pending child exit and verifies that the entire process group disappears. Live helpers and permission failures remain errors.
 - [x] Video-SSRC RTCP PLI/FIR, FIR duplicate detection, coalescing, and a 500 ms cooldown; successful keyframe publication or disconnect/close clears pending state.
 - [x] Host keyframe request/publication/pending diagnostics, SRTCP/publication-race tests, and capture stop/restart recovery.
 - [x] WKWebView/Chromium recovery probes that drop the first keyframe and verify browser-originated RTCP refresh.
@@ -73,7 +73,7 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 
 - [x] **BASE-DESKTOP-CONTROLS:** Host/viewer preparation, source picker, capture start/poll/stop, session stop/reset, and manual reconnect with recovery guidance. Real Tauri GUI defects are tracked in the bug register.
 - [x] Native desktop QA accepts a separate viewer executable and records both executable identities and launched PIDs.
-- [x] Native QA controls restore hidden windows before focus/interaction, with a failing-before/passing-after real-window regression and actual bundled source lifecycle/Stop acceptance.
+- [x] Native QA controls restore hidden windows before focus/interaction, with a controlled [window-visibility regression](docs/GUI_TAURI.md#real-tauri-gui-regression-runner).
 - [x] Source selection survives Auto Refresh and native Accessibility menu interaction; unavailable-source errors preserve the prior selection.
 - [x] Desktop session commands execute on blocking workers, preserving native window responsiveness during session mutex contention and returning actual IPC results/errors.
 - [x] Catalog failure preserves the last runtime source list, selection/preferences and confirmed UI controls, with stale diagnostics and permission-loss handling.
@@ -87,30 +87,27 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 - [x] Installation/user/networking/media/capture/playback guides and a manual QA checklist.
 - [x] **BASE-DEV-WORKFLOW:** Project `AGENTS.md`: Rust style, safe FFI, implementation order, tests, documentation maintenance, and build-artifact cleanup rules. This records the instructions artifact; local cleanup results are tracked separately.
 - [x] English project guidelines/documentation, stable milestone feature IDs, and a version/checkpoint policy with annotated-tag gates.
-- [x] Dedicated bug register with stable bug/feature IDs, priorities and closure rules. Verified closed defects use concise [closure summaries](docs/BUGS.md#closed-issues); superseded QA files are retained in Git history, while unresolved investigations and incomplete acceptance reports stay in `docs/qa/`.
-- [x] Opt-in real Tauri GUI regression runner for production DOM/IPC, preferences across application restarts, native window layout, and decoded synthetic playback. Foreground guards prevent inactive-bundle test suspension. Debug and bundled runs pass all 32 checks; see the [current GUI QA record](docs/qa/gui-client-0.1.0-6bd1a31.md).
+- [x] [Bug register](docs/BUGS.md) with stable IDs, reproduction steps and closure criteria. The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) maps scenarios to tracked tests and manual procedures and defines how to record results.
+- [x] Opt-in [Tauri GUI runner](docs/GUI_TAURI.md#real-tauri-gui-regression-runner) for production DOM/IPC, preferences across application restarts, window layout and decoded synthetic playback.
 - [x] GUI preference regression retains a controlled native source across saving/restoring clients, checks its exact ID/audio choice, and separately verifies removal without idle rebinding.
 - [x] Source-label test compares the catalog applied by selection and covers a controlled rename without changing source identity/audio choice.
 - [x] Synthetic GUI playback verifies current window visibility before element-frame/pixel observations and records both frame counters.
-- [x] Native negotiation QA retains the host result before teardown, bounded browser transition evidence and opt-in ICE/DTLS logs; actual playback and controlled-failure checks pass. [BUG-023 diagnostics](docs/qa/BUG-023-negotiation-evidence.md) do not resolve the intermittent LaunchServices connection defect.
-
+- [x] [Native negotiation diagnostics](docs/GUI_TAURI.md#native-desktop-playback-qa) retain the host result before teardown, browser transitions and opt-in ICE/DTLS logs.
 - [x] **BASE-DEV-WORKFLOW:** Debian 13 Docker/CI checks both Rust workspaces, JS/Python tests and real Tauri startup/IPC/window restoration. The complete local arm64 run passes; [Debian CI](docs/DEBIAN_CI.md) documents local use and artifacts. This is tooling, not Linux capture/playback acceptance.
 - [x] Hosted amd64 Debian CI acceptance passes on `2da6be6`, including 3/3 GUI shell checks; see [the recorded follow-up](docs/BUGS.md#bug-026-gui-qa-aborts-when-webkit-omits-webrtc). Linux media/distribution milestones remain incomplete.
-- [x] Linux startup explicitly enables WebKitGTK WebRTC; the real Debian GUI regression verifies the native settings, with a controlled failure without enablement. [Verification](docs/qa/BUG-028-linux-webrtc.md) records that the tested engine still lacks `RTCPeerConnection`; this completes the settings repair only, not Linux playback.
+- [x] Linux startup enables WebKitGTK WebRTC. The [Debian shell check](docs/DEBIAN_CI.md#scope) verifies native settings and reports JavaScript API availability separately.
 
 The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tauri-macros) tracks the desktop dependency lockfile and enforces locked Debian/distribution builds. Local macOS and Debian arm64 checks pass; hosted amd64 acceptance of this repair is not yet run. No new feature ID is counted.
 
 ## PARTIALLY COMPLETED — INCOMPLETE
 
-- [ ] **BASE-DESKTOP-CONTROLS / BUG-028:** The Debian installer now packages a private WebRTC-enabled engine, and the player attaches populated streams so incoming tracks become visible. Focused Mac-to-Debian pixel/PCM/mute/Stop checks pass; [package QA](docs/qa/BUG-028-bundled-runtime.md) records final moving-pixel/PCM checks, ordinary extracted-package initial playback/Stop and the Refresh counter check. Ordinary-client Reconnect remains unresolved; the user deferred its foreground-controlled recheck. The new hosted workflow remains unexecuted. On December 4 the user paused further verification and requested feature work outside the bug queue; outstanding acceptance remains open. System-WebKit source builds remain unsupported on the tested Debian engine. No new feature ID or release checkpoint is completed.
-
-- [ ] **M1-F1:** Receiver interval timing and estimated receive-to-display timing are implemented through browser statistics/frame callbacks, validated Rust reports and desktop diagnostics. Optional absolute source timestamps now pass from capture through codecs into negotiated RTP metadata; see [timestamp verification](docs/qa/M1-F1-capture-time.md). These measurements and metadata are distinct from capture-to-render latency. Receive-only RTCP clock exchange is implemented; see [clock-exchange verification](docs/qa/M1-F1-clock-sync.md). Explicit control-channel calibration now supplies fresh RTT/uncertainty diagnostics and a local clock mapping that handles sub-millisecond exchanges on coarse receiver clocks. See [calibration verification](docs/qa/M1-F1-sender-clock.md). Cross-machine clock validation, capture/playout correlation, A/V skew and actual-source acceptance remain incomplete; see [timing semantics](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements). The [interval verification](docs/qa/M1-F1-receiver-timing.md) and [frame-presentation verification](docs/qa/M1-F1-frame-timing.md) track portable, browser and real Tauri Viewer checks. This implementation slice does not advance the feature counter.
-
-- [ ] **M7-F1:** Manual macOS arm64/Intel and Debian amd64 installer workflow, checksum/provenance retention and optional existing-tag draft Release are implemented. Mandatory Debian media dependencies and built-package validation are implemented; [BUG-030 closure](docs/BUGS.md#bug-030-debian-package-omits-media-plugin-dependencies) records package-manager verification. Hosted matrix execution and package installation/media acceptance remain open; see [distribution](docs/DISTRIBUTION.md) and [task QA](docs/qa/distribution-0.1.0-2da6be6.md). This user-requested packaging slice does not complete M7 or advance the feature counter; current bugs remain unresolved.
+- [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks outstanding ordinary-client reconnect verification. Remote checks remain paused at the user's request.
+- [ ] **M1-F1** — [Receiver timing](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [absolute source timestamps](docs/MEDIA_PIPELINE.md#absolute-source-timestamps), [RTCP exchange](docs/MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange) and [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) are implemented. Cross-machine validation, source-to-playout correlation, actual latency and A/V skew remain open.
+- [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
 | Outcome | Existing implementation | Required completion |
 | --- | --- | --- |
-| macOS end-to-end streaming | Native capture, codecs, worker, viewer, and synthetic playback | Audible devices, other source types, and release-bundle verification; local window video and fixture audio-to-viewer PCM are verified |
+| macOS end-to-end streaming | Native capture, codecs, worker, viewer, and synthetic playback | Manual window playback, audible devices, broader source coverage and release-bundle verification |
 | Cross-platform capture/playback | Shared contracts, macOS backend, Linux metadata/scaffold | Linux media backend/encoder and WebView QA (M3/M4) |
 | Production GUI | Source/session/media controls and diagnostics | Media settings (M1), invite UX (M5), and platform QA |
 | Backpressure/weak-network handling | Bounded queues, latest-only diagnostics, write timeout, keyframe recovery | Network-aware pacing/drop policy and adaptive bitrate (M2) |
@@ -125,19 +122,15 @@ Consult [current issues](docs/BUGS.md#current-issues) before feature work, then 
 
 ### Baseline QA Prerequisites
 
-The [BUG-015 closure](docs/BUGS.md#bug-015-transient-catalog-failure-replaces-the-selected-source) verifies source-state retention during catalog failures. The [2026-11-03 comparison](docs/qa/native-lifecycle-2026-11-03.md) passes actual switch/restore/closure playback and Stop inside a retained `.app`, completing BUG-015 acceptance. The [BUG-016 closure](docs/BUGS.md#bug-016-native-capture-fails-when-starting-a-replacement-source) additionally passes shared-path standalone lifecycle; initial LaunchServices negotiation reliability is separately open under BUG-023. [Negotiation evidence retention](docs/qa/BUG-023-negotiation-evidence.md) adds bounded host-result collection and opt-in ICE/DTLS logs; it does not establish a connection fix. These narrower results do not complete the broader source/permission/device prerequisites below.
-
-The [2026-10-19 actual-window GUI run](docs/qa/actual-window-0.1.0-0185449.md) verifies a real TextEdit window between two local debug bundles, visible content changes, playback with host Auto Refresh disabled, and capture stop/restart. The [BUG-013 closure](docs/BUGS.md#bug-013-command-line-window-capture-aborts-before-startup) additionally covers standalone window/application/display samples and audio opt-in/out. The [BUG-014 closure](docs/BUGS.md#bug-014-concurrent-audio-fixture-does-not-establish-source-isolation) covers concurrent fixture audio isolation. The [native desktop playback run](docs/qa/native-desktop-playback-0.1.0-c0d19af.md) also verifies actual fixture pixels/PCM through two Tauri clients and audio opt-out. Broader application/device audio behavior, audible output, permission transitions and distribution acceptance remain open.
+Use the [GUI scenarios](docs/GUI_TAURI.md#real-tauri-gui-regression-runner), [native fixture tests](docs/GUI_TAURI.md#native-desktop-playback-qa) and [source and audio isolation probes](docs/MACOS_CAPTURE.md#verification) for automated regression coverage. Direct client launches cannot establish LaunchServices reliability. Decoded PCM alone cannot establish audible output.
 
 Run the [QA checklist](docs/QA_CHECKLIST.md) on real devices. These are verification tasks, not new feature IDs:
 
-- [ ] Actual macOS permission deny/grant/relaunch/retry in the app/CLI.
-- [ ] Actual window/application/display capture and audio filtering/routing, including multiple monitors and changing/closing a source.
+- [ ] [macOS permissions and launch methods](docs/QA_CHECKLIST.md#macos-launch-and-permissions) for the application and CLI.
+- [ ] [Window playback and restart](docs/QA_CHECKLIST.md#macos-window-playback), application/display capture and audio filtering, including multiple monitors and source changes.
 - [ ] Actual native capture → desktop viewer video/audio, autoplay/user gestures, and sound output devices.
 - [ ] Packaged Tauri build/install/startup, playback, and stop/reset/close/startup cleanup.
 - [ ] Regression coverage for existing desktop controls, preferences, recovery, mock demo, and diagnostic CLI paths; record all checklist sections with explicit results.
-
-The [2026-10-12 GUI record](docs/qa/gui-client-0.1.0-6bd1a31.md) verifies real Tauri controls, persisted settings and decoded synthetic playback in debug and bundled builds after the BUG-008/BUG-009 fixes. This prerequisite stays open: broader permission/Accessibility transitions, source/audio/device coverage, multiple monitors, installation/signing and cross-network QA remain incomplete. The runner and fixes advance no new feature ID.
 
 Resolve discovered defects before extending the affected path. Where hardware/permissions are unavailable, keep the checks blocked and work on the next independent task; required blocked QA prevents a release tag.
 
@@ -160,7 +153,6 @@ Every block ends with the [full-project QA/version gate](docs/QA_CHECKLIST.md#fu
 ### M1 — Measurable macOS Streaming and Media Controls
 
 - [ ] **M1-F1:** A/V sync monitoring and capture-to-render latency instrumentation with explicit units, diagnostics, and measurements on actual media; browser playout already exists, skew measurement does not.
-  Implementation slices: receiver jitter-buffer/decode intervals and frame receive-to-display observations through validated IPC/UI; absolute source timestamps through capture/codecs/RTP; receive-only RRTR/DLRR clock exchange with browser availability checks; explicit [sender clock calibration](docs/qa/M1-F1-sender-clock.md) with fresh RTT/uncertainty diagnostics. Cross-machine clock validation, capture/playout correlation and A/V skew remain next. Actual end-to-end measurements and the feature acceptance gate remain separate. This split preserves M1-F1 as one incomplete feature ID.
 - [ ] **M1-F2:** Quality/FPS/resolution/bitrate presets applied through UI and backend configuration, with validation and persisted settings; current defaults are fixed in the backend.
 - [ ] **M1-F3:** Audio-routing settings and supported-source behavior with clear platform limitations; preserve existing Include Audio behavior.
 
