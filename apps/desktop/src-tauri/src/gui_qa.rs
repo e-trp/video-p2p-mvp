@@ -2,6 +2,7 @@
 //! This plugin is absent from default builds and requires an isolated configuration directory.
 
 use serde::Serialize;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex,
@@ -9,7 +10,7 @@ use std::sync::{
 };
 use tauri::{Manager, State, WebviewWindow, plugin::TauriPlugin, webview::PageLoadEvent};
 
-struct NegotiationLogger;
+struct NegotiationLogger(Option<std::fs::File>);
 
 impl log::Log for NegotiationLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
@@ -25,13 +26,24 @@ impl log::Log for NegotiationLogger {
             let elapsed = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default();
-            eprintln!(
+            let line = format!(
                 "QA {} {} {}: {}",
                 elapsed.as_millis(),
                 record.level(),
                 record.target(),
                 record.args()
             );
+            // webrtc-ice includes the peer's temporary credentials in its startup message.
+            if line.contains("remotePwd:") {
+                return;
+            }
+            if let Some(mut file) = self.0.as_ref() {
+                if let Err(error) = writeln!(file, "{line}") {
+                    eprintln!("cannot save QA negotiation log: {error}");
+                }
+            } else {
+                eprintln!("{line}");
+            }
         }
     }
 
@@ -44,6 +56,36 @@ mod tests {
     use log::{Level, Log, Metadata};
 
     #[test]
+    fn negotiation_file_retains_only_transport_messages() {
+        let path = std::env::temp_dir().join(format!("qa-transport-{}.log", std::process::id()));
+        let logger = NegotiationLogger(Some(std::fs::File::create_new(&path).unwrap()));
+        for target in ["app_core", "webrtc_ice::agent", "dtls::conn"] {
+            logger.log(
+                &log::Record::builder()
+                    .level(Level::Debug)
+                    .target(target)
+                    .args(format_args!("state change"))
+                    .build(),
+            );
+        }
+        logger.log(
+            &log::Record::builder()
+                .level(Level::Debug)
+                .target("webrtc_ice::agent::agent_internal")
+                .args(format_args!(
+                    "Started agent: remoteUfrag: test, remotePwd: private"
+                ))
+                .build(),
+        );
+        drop(logger);
+        let output = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(output.lines().count(), 2);
+        assert!(output.contains("webrtc_ice::agent: state change"));
+        assert!(output.contains("dtls::conn: state change"));
+    }
+
+    #[test]
     fn negotiation_logger_limits_targets_and_verbosity() {
         for (target, level, expected) in [
             ("webrtc_ice::agent", Level::Debug, true),
@@ -54,7 +96,11 @@ mod tests {
             ("app_core", Level::Error, false),
         ] {
             let metadata = Metadata::builder().target(target).level(level).build();
-            assert_eq!(NegotiationLogger.enabled(&metadata), expected, "{target}");
+            assert_eq!(
+                NegotiationLogger(None).enabled(&metadata),
+                expected,
+                "{target}"
+            );
         }
     }
 }
@@ -241,8 +287,12 @@ pub(crate) fn plugin() -> TauriPlugin<tauri::Wry> {
                 .ok_or("GUI QA requires an isolated VIDEO_P2P_MVP_CONFIG_DIR")?;
             std::fs::create_dir_all(config_dir)?;
             if std::env::var_os("VIDEO_P2P_GUI_QA_NEGOTIATION_LOG").is_some() {
-                static LOGGER: NegotiationLogger = NegotiationLogger;
-                log::set_logger(&LOGGER)
+                // LaunchServices clients do not inherit the runner's stderr.
+                static LOGGER: std::sync::OnceLock<NegotiationLogger> = std::sync::OnceLock::new();
+                let file = std::env::var_os("VIDEO_P2P_GUI_QA_NEGOTIATION_FILE")
+                    .map(std::fs::File::create_new)
+                    .transpose()?;
+                log::set_logger(LOGGER.get_or_init(|| NegotiationLogger(file)))
                     .map_err(|error| format!("cannot enable QA negotiation logging: {error}"))?;
                 log::set_max_level(log::LevelFilter::Debug);
             }

@@ -34,6 +34,48 @@ def process(command, log, env=None):
                     child.wait(timeout=5)
 
 
+def client_bundle(binary):
+    bundle = binary.parents[2] if len(binary.parents) >= 3 else None
+    if not bundle or bundle.suffix != ".app" or binary.parent != bundle / "Contents/MacOS":
+        raise ValueError(f"expected a .app/Contents/MacOS executable: {binary}")
+    try:
+        metadata = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    except (OSError, plistlib.InvalidFileException) as error:
+        raise ValueError(f"cannot read bundle metadata for {binary}: {error}") from error
+    if not isinstance(metadata, dict) or metadata.get("CFBundleExecutable") != binary.name:
+        raise ValueError(f"bundle does not launch {binary}")
+    return bundle
+
+
+@contextmanager
+def client(binary, log, env, launcher):
+    if launcher is None:
+        with process([str(binary)], log, env) as child:
+            yield child, {"pid": child.pid, "binary": str(binary)}
+        return
+
+    pid_file = log.with_suffix(".pid")
+    cancel = log.with_suffix(".cancel")
+    if "VIDEO_P2P_GUI_QA_NEGOTIATION_LOG" in env:
+        env = dict(env, VIDEO_P2P_GUI_QA_NEGOTIATION_FILE=str(log.with_suffix(".negotiation.log")))
+    command = [str(launcher), str(client_bundle(binary)), str(pid_file), str(cancel)]
+    with process(command, log, env) as supervisor:
+        try:
+            deadline = time.monotonic() + 15
+            while not pid_file.exists():
+                if supervisor.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"LaunchServices did not report a client PID; inspect {log}")
+                time.sleep(0.05)
+            pid = int(pid_file.read_text())
+            if pid <= 1 or pid == supervisor.pid:
+                raise RuntimeError(f"invalid LaunchServices client PID: {pid}")
+            yield supervisor, {"pid": pid, "binary": str(binary), "supervisor_pid": supervisor.pid}
+        finally:
+            if supervisor.poll() is None:
+                cancel.touch()
+                supervisor.wait(timeout=8)
+
+
 def report(path):
     try:
         return json.loads(path.read_text())
@@ -97,7 +139,7 @@ def await_negotiation_evidence(child, directory, timeout=15):
 
 
 def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=False,
-             viewer_binary=None):
+             viewer_binary=None, host_launcher=None, viewer_launcher=None):
     directory = output / ("source-lifecycle" if lifecycle else "audio-on" if audio else "audio-off")
     directory.mkdir()
     stop = directory / "host.stop"
@@ -122,16 +164,17 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
         viewer_env = dict(env, VIDEO_P2P_MVP_CONFIG_DIR=str(directory / "viewer-config"),
                           VIDEO_P2P_GUI_QA_REPORT=str(directory / "viewer.json"),
                           VIDEO_P2P_GUI_QA_SCENARIO="native-viewer")
-        with process([str(binary)], directory / "host.log", host_env) as host:
-            processes = {"host": {"pid": host.pid, "binary": str(binary)}}
+        with client(binary, directory / "host.log", host_env, host_launcher) as (host, host_info):
+            processes = {"host": host_info}
             process_record = directory / "processes.json"
             process_record.write_text(json.dumps(processes, indent=2) + "\n")
             viewer_started = False
             try:
                 await_host(host, directory / "host.json")
-                with process([str(viewer_binary or binary)], directory / "viewer.log", viewer_env) as viewer:
+                with client(viewer_binary or binary, directory / "viewer.log", viewer_env,
+                            viewer_launcher) as (viewer, viewer_info):
                     viewer_started = True
-                    processes["viewer"] = {"pid": viewer.pid, "binary": str(viewer_binary or binary)}
+                    processes["viewer"] = viewer_info
                     process_record.write_text(json.dumps(processes, indent=2) + "\n")
                     if lifecycle:
                         deadline = time.monotonic() + 60
@@ -159,7 +202,8 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
             for check in data.get("results", []):
                 print(check["result"], directory.name, role, check["name"], flush=True)
         return {"audio": audio, "source": fixture.window, "success": success,
-                "host_exit": host_code, "viewer_exit": viewer_code}
+                "host_supervisor_exit" if host_launcher else "host_exit": host_code,
+                "viewer_supervisor_exit" if viewer_launcher else "viewer_exit": viewer_code}
     finally:
         try:
             if alternate is not None:
@@ -176,6 +220,8 @@ def arguments(argv=None):
                         help="host executable; also used for the viewer unless --viewer-binary is set")
     parser.add_argument("--viewer-binary", type=Path,
                         help="separate viewer executable for controlled launch-context comparisons")
+    parser.add_argument("--launch-services", choices=("both", "viewer"), nargs="?", const="both",
+                        help="start both clients or just the viewer as new macOS app instances")
     parser.add_argument("--probe", type=Path, default=ROOT / "target/debug/examples/capture_probe")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source-lifecycle", action="store_true",
@@ -188,20 +234,26 @@ def arguments(argv=None):
     for label, binary in (("host", args.binary), ("viewer", args.viewer_binary)):
         if not binary.is_file() or not os.access(binary, os.X_OK):
             parser.error(f"{label} executable is missing or not executable: {binary}")
+        if args.launch_services in ("both", label):
+            try:
+                client_bundle(binary)
+            except ValueError as error:
+                parser.error(f"{label}: {error}")
     return args
 
 
 def main():
     args = arguments()
     output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
     results = []
     summary = {"success": False, "results": results, "binary": str(args.binary.resolve()),
                "os": subprocess.check_output(["sw_vers"], text=True)}
     try:
-        summary["clients"] = {role: {**binary_identity(binary), "launch": "direct"}
-                              for role, binary in (("host", args.binary),
-                                                   ("viewer", args.viewer_binary))}
+        summary["clients"] = {}
+        for role, binary in (("host", args.binary), ("viewer", args.viewer_binary)):
+            launch = "launch-services" if args.launch_services in ("both", role) else "direct"
+            summary["clients"][role] = {**binary_identity(binary), "launch": launch}
         summary["binary_sha256"] = summary["clients"]["host"]["sha256"]
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
@@ -218,11 +270,19 @@ def main():
                         raise RuntimeError("local signaling did not start")
                     time.sleep(0.05)
             with tempfile.TemporaryDirectory(prefix="video-p2p-native-desktop-") as scratch:
+                launcher = None
+                if args.launch_services:
+                    launcher = Path(scratch) / "launch-qa-client"
+                    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-fblocks", "-Wall", "-Wextra",
+                                    "-Werror", str(ROOT / "scripts/launch-qa-client.m"),
+                                    "-framework", "Cocoa", "-o", str(launcher)], check=True)
                 bundles, tone = fixtures.build_fixtures(Path(scratch), output)
                 for audio in ((True,) if args.source_lifecycle else (True, False)):
                     results.append(run_case(args.binary.resolve(), args.probe.resolve(), bundles,
                                             tone, signaling, output, audio, args.source_lifecycle,
-                                            args.viewer_binary))
+                                            args.viewer_binary,
+                                            host_launcher=launcher if args.launch_services == "both" else None,
+                                            viewer_launcher=launcher))
         summary["success"] = all(result["success"] for result in results)
     except Exception as error:
         summary["error"] = str(error)

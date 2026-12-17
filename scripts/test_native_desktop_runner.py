@@ -33,6 +33,7 @@ class NativeDesktopRunnerTests(unittest.TestCase):
 
     def test_default_preserves_the_same_executable_for_both_roles(self):
         args = self.arguments()
+        self.assertFalse(args.launch_services)
         self.assertEqual((args.binary, args.viewer_binary), (self.host, self.host))
 
     def test_explicit_viewer_does_not_change_host(self):
@@ -59,6 +60,101 @@ class NativeDesktopRunnerTests(unittest.TestCase):
         self.assertIsNone(standalone["bundle"])
         self.assertEqual(identified["bundle"], {
             "path": str(bundle), "identifier": "dev.videop2p.qa.test"})
+
+    def qa_binary(self, executable="desktop-app"):
+        bundle = self.root / "QA Client.app"
+        binary = self.executable(bundle / "Contents/MacOS/desktop-app")
+        (bundle / "Contents/Info.plist").write_bytes(
+            plistlib.dumps({"CFBundleExecutable": executable, "CFBundleIdentifier": "dev.qa"}))
+        return binary
+
+    def test_launch_services_requires_both_bundle_entry_points(self):
+        wrong = self.qa_binary("unrelated")
+        for binary in (self.host, wrong):
+            with self.subTest(binary=binary), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.arguments("--binary", str(binary), "--launch-services")
+        bundled = self.qa_binary()
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.arguments("--binary", str(bundled), "--viewer-binary", str(self.viewer),
+                           "--launch-services")
+        args = self.arguments("--binary", str(bundled), "--launch-services")
+        self.assertEqual(args.launch_services, "both")
+        self.assertEqual((args.binary, args.viewer_binary), (bundled, bundled))
+        mixed = self.arguments("--viewer-binary", str(bundled), "--launch-services", "viewer")
+        self.assertEqual(mixed.launch_services, "viewer")
+        self.assertEqual((mixed.binary, mixed.viewer_binary), (self.host, bundled))
+
+    def test_launch_services_records_client_identity_and_separates_logs(self):
+        binary = self.qa_binary()
+        log = self.root / "host.log"
+        supervisor = Mock(pid=321)
+        supervisor.poll.return_value = 0
+
+        @contextmanager
+        def launch(command, output, env):
+            self.assertEqual(command[:2], ["launcher", str(self.root / "QA Client.app")])
+            self.assertEqual(output, log)
+            self.assertEqual(env["VIDEO_P2P_GUI_QA_NEGOTIATION_FILE"],
+                             str(self.root / "host.negotiation.log"))
+            Path(command[2]).write_text("456")
+            yield supervisor
+            self.assertFalse(Path(command[3]).exists())
+
+        with patch.object(runner, "process", launch), runner.client(
+                binary, log, {"VIDEO_P2P_GUI_QA_NEGOTIATION_LOG": "1"}, "launcher") as (child, info):
+            self.assertIs(child, supervisor)
+            self.assertEqual(info, {"pid": 456, "binary": str(binary), "supervisor_pid": 321})
+
+    def test_launch_services_cancels_only_its_client_on_failure(self):
+        binary = self.qa_binary()
+        supervisor = Mock(pid=321)
+        supervisor.poll.return_value = None
+        (self.root / "viewer.pid").write_text("456")
+        with patch.object(runner, "process") as launch:
+            launch.return_value.__enter__.return_value = supervisor
+            with self.assertRaisesRegex(RuntimeError, "viewer timeout"):
+                with runner.client(binary, self.root / "viewer.log", {}, "launcher"):
+                    raise RuntimeError("viewer timeout")
+        self.assertTrue((self.root / "viewer.cancel").exists())
+        self.assertFalse((self.root / "host.cancel").exists())
+        supervisor.wait.assert_called_once_with(timeout=8)
+
+    def test_launch_services_bounds_missing_pid_and_rejects_supervisor_pid(self):
+        binary = self.qa_binary()
+        supervisor = Mock(pid=321)
+        supervisor.poll.return_value = None
+        with patch.object(runner, "process") as launch, \
+                patch.object(runner.time, "monotonic", side_effect=[0, 15, 16]):
+            launch.return_value.__enter__.return_value = supervisor
+            with self.assertRaisesRegex(RuntimeError, "did not report"):
+                with runner.client(binary, self.root / "host.log", {}, "launcher"):
+                    self.fail("startup succeeded without an identity")
+            self.assertTrue((self.root / "host.cancel").exists())
+            (self.root / "viewer.pid").write_text("321")
+            with self.assertRaisesRegex(RuntimeError, "invalid LaunchServices"):
+                with runner.client(binary, self.root / "viewer.log", {}, "launcher"):
+                    self.fail("accepted supervisor PID as client")
+
+    def test_clean_supervisor_exit_cannot_replace_client_reports(self):
+        @contextmanager
+        def launch(binary, log, env, launcher):
+            self.assertEqual(launcher, "launcher")
+            supervisor = Mock()
+            supervisor.wait.return_value = 0
+            yield supervisor, {"pid": 456 if binary == self.viewer else 123}
+
+        with patch.object(runner.fixtures, "Fixture", return_value=Mock(window="macos-window-42")), \
+                patch.object(runner, "client", launch), patch.object(runner, "await_host"), \
+                patch.object(runner, "await_negotiation_evidence"):
+            result = runner.run_case(self.host, self.root / "probe", {"Tone": "fixture"},
+                                     "tone", "127.0.0.1:7000", self.root, True,
+                                     viewer_binary=self.viewer, host_launcher="launcher",
+                                     viewer_launcher="launcher")
+        self.assertEqual(result["host_supervisor_exit"], 0)
+        self.assertEqual(result["viewer_supervisor_exit"], 0)
+        self.assertNotIn("host_exit", result)
+        self.assertNotIn("viewer_exit", result)
+        self.assertFalse(result["success"])
 
     def run_case(self, viewer=None, startup_error=None, viewer_error=None, evidence_error=None):
         launched = []

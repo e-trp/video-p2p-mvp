@@ -109,7 +109,7 @@ Separate audio-on/off sessions check decoded fixture pixels, advancing video, ac
 
 For initial negotiation investigations, set `VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1` when running the native runner. QA process logs then include timestamped Rust ICE/DTLS messages; default builds do not install this logger. Viewer reports retain up to 100 browser state transitions with candidate/transport stats (or a stats error), and native host reports retain their latest negotiation snapshot and window visibility. The observer is installed only when `RTCPeerConnection` exists; non-media shell/window checks remain available in WebKitGTK builds without WebRTC, and initial-render evidence records `webRtcAvailable`. Media scenarios still require actual negotiation and decoding. Before stopping the host after viewer completion or failure, the runner allows up to 15 seconds for the host to save its own result. `negotiation-wait.json` records whether the host produced a result, exited, or exhausted that bound. A wait timeout is diagnostic evidence, never a passing media check. See [BUG-023](BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation) for the outstanding LaunchServices check.
 
-`--binary PATH` selects the host `gui-qa` executable and, by default, the viewer executable. `--viewer-binary PATH` selects a different viewer executable for controlled comparisons; both clients still launch directly. `--probe PATH` selects the capture catalog probe. Missing/non-executable clients are rejected before fixtures start. `summary.json` records each resolved executable path, SHA-256 and enclosing bundle identifier/path (when present); `processes.json` in each case records the launched host/viewer PIDs and paths, including the host when startup fails. These identities do not establish Screen Recording permission; use each client report for its observed state. The default build has no QA driver. This checks actual captured media from a controlled source, not a microphone or unrelated user content. Physical speaker/headphone output, trusted user gestures, permission transitions and packaged distribution remain manual checks.
+`--binary PATH` selects the host `gui-qa` executable and, by default, the viewer executable. `--viewer-binary PATH` selects a different viewer executable for controlled comparisons; both clients launch directly by default. `--probe PATH` selects the capture catalog probe. Missing/non-executable clients are rejected before fixtures start. `summary.json` records each resolved executable path, SHA-256 and enclosing bundle identifier/path (when present); `processes.json` in each case records the launched host/viewer PIDs and paths, including the host when startup fails. These identities do not establish Screen Recording permission; use each client report for its observed state. The default build has no QA driver. This checks actual captured media from a controlled source, not a microphone or unrelated user content. Physical speaker/headphone output, trusted user gestures, permission transitions and packaged distribution remain manual checks.
 
 To exercise source replacement and disappearance in one established peer session:
 
@@ -127,7 +127,7 @@ python3 scripts/test-native-desktop-playback.py --source-lifecycle \
   --output artifacts/native-bundle-lifecycle
 ```
 
-Check the client identities in `summary.json` and the permission and playback results in `source-lifecycle/host.json` and `source-lifecycle/viewer.json`. LaunchServices starts the source applications only. To check the clients through LaunchServices, follow the [manual launch comparison](QA_CHECKLIST.md#macos-launch-and-permissions).
+Check the client identities in `summary.json` and the permission and playback results in `source-lifecycle/host.json` and `source-lifecycle/viewer.json`. The source applications always start through LaunchServices. See the [client launch comparison](#launchservices-client-comparison) to vary how Tauri starts.
 
 For BUG-016 launch-context comparisons, keep the host binary fixed and select a viewer inside a retained QA bundle or an identical standalone copy at a different path:
 
@@ -140,3 +140,30 @@ python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 ```
 
 Replace both example paths with executable paths and verify each permission context. The [BUG-016 closure](BUGS.md#bug-016-native-capture-fails-when-starting-a-replacement-source) narrows the reproduced failure to two standalone clients at the same executable path. The default keeps that setup as the regression for the catalog isolation fix. Distinct-path controls alone do not establish a repair or verify LaunchServices negotiation (BUG-023). Portable runner tests cover role selection, executable validation, identity evidence and failure cleanup; they do not run capture.
+
+### LaunchServices Client Comparison
+
+For [BUG-023](BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation), build a separate ad-hoc signed QA bundle with the affected identifier. Use a macOS desktop session, Xcode Command Line Tools, Tauri CLI and a terminal with Screen Recording access for the catalog probe. The host needs its own grant in the tested launch context. Keep the same signed bundle between attempts. Start from the repository root.
+
+```bash
+cargo build -p signaling-server
+cargo build -p capture-macos --example capture_probe
+cd apps/desktop/src-tauri
+cargo tauri build --features gui-qa --bundles app --config '{"identifier":"dev.videop2p.qa.source-lifecycle"}'
+codesign --force --sign - --identifier dev.videop2p.qa.source-lifecycle target/release/bundle/macos/VideoP2P.app
+codesign --verify --strict --verbose target/release/bundle/macos/VideoP2P.app
+cd ../../..
+```
+
+Run each comparison separately with a fresh output directory. The first command exercises the affected launch method. The second isolates the viewer's launch method. The third is the direct control.
+
+```bash
+binary=apps/desktop/src-tauri/target/release/bundle/macos/VideoP2P.app/Contents/MacOS/desktop-app
+env VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1 python3 -B scripts/test-native-desktop-playback.py --binary "$binary" --launch-services --output artifacts/launch-both
+env VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1 python3 -B scripts/test-native-desktop-playback.py --binary "$binary" --launch-services viewer --output artifacts/launch-viewer
+env VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1 python3 -B scripts/test-native-desktop-playback.py --binary "$binary" --output artifacts/launch-direct
+```
+
+The runner validates each LaunchServices executable against its bundle's `CFBundleExecutable`. A temporary [Cocoa helper](../scripts/launch-qa-client.m) asks NSWorkspace for a new instance and observes that specific application until exit. Startup allows 15 seconds for the PID. During cancellation the helper requests termination, then forces termination after two seconds if needed. The runner waits up to eight seconds for cleanup. `processes.json` distinguishes the application PID from the helper PID. LaunchServices exposes the helper's exit status in the runner as `host_supervisor_exit` or `viewer_supervisor_exit`. Both client reports must independently show complete, successful checks.
+
+Check foreground visibility and permission in the initial render details. A host with permission `required` and no fixture stops before negotiation. Compare the host snapshot, viewer transitions and `negotiation-wait.json` for each session that starts. Direct clients log negotiation to their process logs. LaunchServices clients use separate `*.negotiation.log` files, which may be empty when no Rust peer starts. The logger omits the ICE startup message containing the peer password. Keep reports private because they contain local transport and source metadata. Follow the [manual grant and launch checks](QA_CHECKLIST.md#macos-launch-and-permissions) separately.
