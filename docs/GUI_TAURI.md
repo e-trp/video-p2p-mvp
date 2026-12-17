@@ -164,6 +164,16 @@ env VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1 python3 -B scripts/test-native-desktop-pl
 env VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1 python3 -B scripts/test-native-desktop-playback.py --binary "$binary" --output artifacts/launch-direct
 ```
 
+To compare an existing QA build, preserve it and use its actual executable for both roles. For the retained BUG-023 build the commands are:
+
+```bash
+binary="$HOME/Applications/VideoP2P Source Lifecycle QA.app/Contents/MacOS/desktop-app"
+env VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1 python3 -B scripts/test-native-desktop-playback.py --binary "$binary" --launch-services --output artifacts/retained-playback
+env VIDEO_P2P_GUI_QA_NEGOTIATION_LOG=1 python3 -B scripts/test-native-desktop-playback.py --binary "$binary" --launch-services --source-lifecycle --output artifacts/retained-lifecycle
+```
+
+On macOS 27.2.1 the permission control is under **System Settings → Privacy & Security → Screen & System Audio Recording**. Enable screen and audio access for the intended application. A renamed bundle may still display its original application name. Compare the executable hashes in `summary.json` and check each client's permission in its own report, even when both builds use the same bundle identifier. Older builds can report connected publication under the host check's `details.after.transport_state` while omitting the newer negotiation snapshot and logs.
+
 The runner validates each LaunchServices executable against its bundle's `CFBundleExecutable`. A temporary [Cocoa helper](../scripts/launch-qa-client.m) asks NSWorkspace for a new instance and observes that specific application until exit. Startup allows 15 seconds for the PID. During cancellation the helper requests termination, then forces termination after two seconds if needed. The runner waits up to eight seconds for cleanup. `processes.json` distinguishes the application PID from the helper PID. LaunchServices exposes the helper's exit status in the runner as `host_supervisor_exit` or `viewer_supervisor_exit`. Both client reports must independently show complete, successful checks.
 
 Check foreground visibility and permission in the initial render details. A host with permission `required` and no fixture stops before negotiation. Compare the host snapshot, viewer transitions and `negotiation-wait.json` for each session that starts. Direct clients log negotiation to their process logs. LaunchServices clients use separate `*.negotiation.log` files, which may be empty when no Rust peer starts. The logger omits the ICE startup message containing the peer password. Keep reports private because they contain local transport and source metadata. Follow the [manual grant and launch checks](QA_CHECKLIST.md#macos-launch-and-permissions) separately.

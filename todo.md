@@ -73,7 +73,7 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 
 - [x] **BASE-DESKTOP-CONTROLS:** Host/viewer preparation, source picker, capture start/poll/stop, session stop/reset, and manual reconnect with recovery guidance. Real Tauri GUI defects are tracked in the bug register.
 - [x] Native desktop QA accepts a separate viewer executable and records both executable identities and launched PIDs.
-- [x] The [LaunchServices comparison](docs/GUI_TAURI.md#launchservices-client-comparison) supports direct, viewer-only and two-client launches, recording separate client and supervisor identities and negotiation logs. The original post-grant connection check remains open under [BUG-023](docs/BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation).
+- [x] The [LaunchServices comparison](docs/GUI_TAURI.md#launchservices-client-comparison) supports direct, viewer-only and two-client launches, recording separate client and supervisor identities and negotiation logs. The retained build passed all three initial connections after the permission change. The intermittent failure remains open under [BUG-023](docs/BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation).
 - [x] Native QA controls restore hidden windows before focus/interaction, with a controlled [window-visibility regression](docs/GUI_TAURI.md#real-tauri-gui-regression-runner).
 - [x] Source selection survives Auto Refresh and native Accessibility menu interaction; unavailable-source errors preserve the prior selection.
 - [x] Desktop session commands execute on blocking workers, preserving native window responsiveness during session mutex contention and returning actual IPC results/errors.
