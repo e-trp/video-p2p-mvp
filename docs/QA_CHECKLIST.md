@@ -162,9 +162,9 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 
 ### Debian Viewer Reconnect
 
-1. Use the [Debian 13 amd64 package launcher](DISTRIBUTION.md#installing-a-debian-package). Record the package checksum, desktop session and window focus. Prepare a macOS host with a changing window and a recognizable audio signal. Use a signaling address reachable from both machines.
-2. Join the same room from Debian. Confirm visible changes and enable sound to check the selected signal. Refresh diagnostics and record received RTP and decoded frames. Stop the viewer and verify the player closes.
-3. Stop and prepare the host again in the same room, then start native capture. Keep the ordinary Debian window in the foreground and click **Reconnect**. Verify fresh changes and audio again. Stop both clients. Repeat with a background window as a separate observation.
+1. Use the [Debian 13 amd64 package launcher](DISTRIBUTION.md#installing-a-debian-package). Confirm startup without the build directory or compatibility links. Record the package checksum, desktop session and window focus. Document any startup workaround separately and keep installation acceptance open. Prepare a macOS host with a changing window and a recognizable audio signal. Use a signaling address reachable from both machines.
+2. Join the same room from Debian. Confirm visible changes and click **Enable Sound** to check the selected signal. If listening is unavailable, measure the known tone at the viewer process’s own output port and leave physical playback open. Refresh diagnostics and record received RTP and decoded frames. Stop the viewer and verify the player closes.
+3. Stop and prepare the host again in the same room, then start native capture. Keep the ordinary Debian window in the foreground and click **Reconnect**. Verify fresh changes and audio again. Stop both clients. Repeat Reconnect after another Stop. Record foreground and background runs separately, including whether bringing a stalled viewer back to the foreground restores playback.
 4. If packets increase but decoded frames stay at zero, record the live player state, refreshed counters and host publication progress for [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer). An unavailable WebRTC API, a stalled host and missing rendered pixels are distinct failures.
 
 ### Linux Hosting

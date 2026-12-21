@@ -104,9 +104,9 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 
 ## PARTIALLY COMPLETED — INCOMPLETE
 
-- [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks outstanding ordinary-client reconnect verification. Remote checks remain paused at the user's request.
+- [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
 - [ ] **M1-F1** — [Receiver timing](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [absolute source timestamps](docs/MEDIA_PIPELINE.md#absolute-source-timestamps), [RTCP exchange](docs/MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange) and [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) are implemented. Cross-machine validation, source-to-playout correlation, actual latency and A/V skew remain open.
-- [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
+- [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. Resolve [BUG-034](docs/BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) so the packaged helpers start without the build tree. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
 | Outcome | Existing implementation | Required completion |
 | --- | --- | --- |
