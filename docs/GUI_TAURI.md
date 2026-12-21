@@ -151,6 +151,27 @@ python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 
 Replace both example paths with executable paths and verify each permission context. The [BUG-016 closure](BUGS.md#bug-016-native-capture-fails-when-starting-a-replacement-source) narrows the reproduced failure to two standalone clients at the same executable path. The default keeps that setup as the regression for the catalog isolation fix. Distinct-path controls alone do not establish a repair or verify LaunchServices negotiation (BUG-023). Portable runner tests cover role selection, executable validation, identity evidence and failure cleanup; they do not run capture.
 
+### Playback and CPU Measurements
+
+After the [native QA builds](#native-desktop-playback-qa), run the measurement mode on macOS with a fresh output directory. Keep the viewer visible and avoid concurrent builds during sampling.
+
+```bash
+python3 scripts/test-native-desktop-playback.py --measure-playback --output artifacts/native-measurements
+```
+
+The runner uses the same moving window, generated tone and direct Tauri clients as the ordinary check. It requires a signed [A/V playout skew](VIEWER_PLAYBACK.md#receiver-timing-measurements) in the audio-on table and `n/a` with audio off. It then records a baseline and ten roughly one-second snapshots with Auto Refresh off. The viewer must stay visible and connected, advance decoded frames and report video delay. With sound included, audio packets must advance and a finite skew must be present. With sound excluded, all skew observations must be absent and audio packets must remain at zero.
+
+Each `viewer.json` contains `playbackSamples` with elapsed time, dimensions, frame and audio packet counts, video delay, estimated clock uncertainty and signed skew. Each `cpu.json` contains cumulative process CPU seconds read with macOS `ps` around that interval. The runner divides the increase by monotonic elapsed seconds and multiplies by 100. One fully used core is 100%. The two client PIDs exclude LaunchServices supervisors, the source, signaling, WebKit helpers and OS services. The viewer figure therefore covers only part of the playback cost. Missing PIDs, malformed times, backwards counters or an interval under ten seconds fail the measurement.
+
+Check `summary.json` for the process averages and the count, minimum, median and maximum of available observations. A missing series stays null. Success requires the media and cleanup checks as well. This is a local debug measurement with muted output. Verify independent timing across machines and physical devices separately.
+
+On December 21, 2026, the initial measurement on an Apple M2 with macOS 27.2.1 used two debug clients on one machine, local signaling, no ICE servers, a moving 1144×720 window, a 30 fps cap and a 2 Mbit/s H.264 target. The audio-on run used stereo 48 kHz Opus at 64 kbit/s. The table summarizes 11 snapshots per case before the summary aggregation was added. The [interrupted repeat](BUGS.md#bug-037-native-playback-measurement-ends-early) remains open. These observations do not establish a performance target or a release pass.
+
+| Audio | CPU interval | Decoded frame increase | Median video delay | Median skew (range) | Host CPU | Viewer CPU |
+| --- | --- | --- | --- | --- | --- | --- |
+| On | 10.51 s | 303 | 27.8 ms | −3 ms (−10 to +21 ms) | 13.0% | 3.5% |
+| Off | 10.51 s | 302 | 22.6 ms | unavailable | 10.3% | 3.7% |
+
 ### LaunchServices Client Comparison
 
 For [BUG-023](BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation), build a separate ad-hoc signed QA bundle with the affected identifier. Use a macOS desktop session, Xcode Command Line Tools, Tauri CLI and a terminal with Screen Recording access for the catalog probe. The host needs its own grant in the tested launch context. Keep the same signed bundle between attempts. Start from the repository root.

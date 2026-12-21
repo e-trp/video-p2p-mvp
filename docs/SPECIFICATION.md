@@ -34,6 +34,7 @@ macOS video requires 12.3+ and audio requires 13+. Exact source/audio behavior, 
 - Real Rust host WebRTC and a WebView-owned desktop viewer peer.
 - macOS capture/encode/publish worker using H.264 and Opus; video defaults to 30 fps, up to 1280x720, and 2 Mbit/s.
 - Desktop video/audio playback, muted startup, explicit sound controls, and stale-callback/stop cleanup.
+- Estimated A/V playout skew and video capture-to-display delay in viewer diagnostics.
 - Feedback-driven H.264 refresh through RTCP PLI/FIR.
 - Source selection, manual reconnect/recovery guidance, custom ICE configuration, and local preferences.
 - Automated synthetic native media and WKWebView/Chromium playback verification.
@@ -44,7 +45,7 @@ The repository also retains a local state-only GUI demo, non-playable debug burs
 
 - Validate actual macOS capture-to-desktop playback, audio routing, permissions, and packaged behavior.
 - Implement Linux Portal/PipeWire capture, X11 fallback capture, video encoding, and playback validation.
-- Add bitrate presets, adaptive quality, network-aware pacing/backpressure, and A/V sync/latency monitoring.
+- Add bitrate presets, adaptive quality and network-aware pacing/backpressure. Verify timing estimates independently across machines.
 - Add invite UX, authenticated/encrypted signaling, bounded room lifecycle, and managed STUN/TURN deployment.
 - Validate cross-network and weak-network behavior and measure latency/CPU.
 - Complete platform release packaging, signing/notarization, and installation QA.

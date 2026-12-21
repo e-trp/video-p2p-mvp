@@ -395,6 +395,7 @@ function setCaptureRuntime(session) {
     ["Video Decode (interval avg)", formatMetricMs(session.viewer_timing?.video_decode_ms)],
     ["Video Capture to Display (sample, estimated)", formatMetricMs(session.viewer_timing?.video_capture_to_display_ms)],
     ["Video Receive to Display (observed avg, estimated)", formatMetricMs(session.viewer_timing?.video_receive_to_display_ms)],
+    ["A/V Playout Skew (estimated, + audio ahead)", formatMetricMs(session.viewer_timing?.av_playout_skew_ms)],
     ["Sender Clock RTT", formatMetricMs(session.viewer_timing?.clock_sync_rtt_ms)],
     ["Clock Mapping Uncertainty (estimated)", formatMetricMs(session.viewer_timing?.clock_sync_uncertainty_ms)],
     ["Viewer Playback", session.viewer_playback_state ?? "not_started"],

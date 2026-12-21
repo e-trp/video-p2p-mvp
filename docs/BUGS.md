@@ -24,6 +24,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | [BUG-032](#bug-032-chrome-clock-probe-omits-rtcp-rtt-after-measurements) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Clock-probe failure; cause unknown | Correlate browser statistics history with host RTCP exchanges on reproduction |
 | [BUG-033](#bug-033-tauri-sender-clock-calibration-timeout) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Tauri calibration timeout | Verify convergence with retained exchange history if the timeout recurs |
 | [BUG-036](#bug-036-low-native-video-publication-during-hidden-viewer-startup) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native startup or fixture behavior | Compare source updates, capture and publication while the viewer is hidden |
+| [BUG-037](#bug-037-native-playback-measurement-ends-early) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | OPEN | Native QA measurement interrupted | Check fresh PCM and viewer continuity at the next scheduled media verification |
 
 ### BUG-028: Debian Viewer Cannot Create a WebRTC Peer
 
@@ -83,6 +84,12 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 - **Scope** — P2, INVESTIGATING, M1-F1, macOS arm64 `0.1.0` native QA on December 21. While testing BUG-035 with a hidden viewer, the host published only five frames by the failed audio-on check despite 121 audio packets. The audio-off control passed. Starting the 2.2-second observation after the first video publication still failed in a second run with audio off (2 to 4 frames). The audio-on control passed. Both viewers subsequently showed moving pixels.
 - **Reproduction and uncertainty** — Run the [hidden native viewer test](GUI_TAURI.md#native-desktop-playback-qa). Compare host counts at connection and at visible playback with the time and decoded frames in `hiddenPlayback`. To repeat the original observation, measure the host counters for 2.2 seconds immediately after connection, before waiting for `viewer-visible`. Expect more than five new frames from the animated source. The fixture's update rate while occluded, native capture cadence and encoder startup have not been isolated.
 - **Next action and closure** — Compare timestamped source updates, incoming capture samples and encoded frames with the fixture visible and occluded under otherwise identical conditions. Identify and correct the cause and repeat both audio modes. The separate publication check after restoring visibility cannot establish performance while hidden.
+
+### BUG-037: Native Playback Measurement Ends Early
+
+- **Scope** — P2, OPEN, M1-F1, macOS 27.2.1 arm64, `0.1.0` on December 21. Run the [native measurement](GUI_TAURI.md#playback-and-cpu-measurements) with a visible viewer, animated window and 440 Hz tone.
+- **Evidence** — The first audio-on and audio-off cases completed. On a second run with the same debug client, the audio-on check failed its fresh PCM or advancing audio packet assertion. The skew row appeared, but the measurement end marker followed the start by about 4.25 seconds. The runner correctly declined to report a ten-second CPU result. The second audio-off case did not run.
+- **Uncertainty and closure** — The report does not distinguish missing PCM from stalled packets or establish why the measurement ended early. At the next planned native QA session, record both audio observations and the viewer state on interruption. Determine the cause and verify continuous decoding, full measurement intervals and cleanup in both audio modes. No product failure is established.
 
 ## Closed Issues
 

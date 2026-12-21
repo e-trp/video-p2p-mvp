@@ -15,7 +15,7 @@ The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playb
 - Optional absolute source timestamps in negotiated RTP metadata.
 - Receive-only RTCP clock exchange; browser capture-estimate accuracy remains unverified.
 - Sender clock calibration over the control channel, with RTT and estimated mapping uncertainty.
-- Receiver buffer/decode timings and a [sampled video capture-to-display estimate](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements) in milliseconds. Cross-machine accuracy and A/V skew remain open.
+- Receiver buffer/decode timings, sampled video capture-to-display delay and [estimated A/V playout skew](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements) in milliseconds. Cross-machine accuracy remains open.
 - Custom STUN/TURN configuration. Services and deployment defaults are not bundled.
 
 The local GUI demo only simulates session state. Debug media bursts contain non-playable payloads. CLI WebRTC commands are short negotiation/packetization checks that exit after connection; they are not streaming players. Legacy CLI `sender`/`receiver` commands transfer mock packets over UDP separately from WebRTC.

@@ -91,6 +91,9 @@ pub struct ViewerTiming {
     /// Latest sampled video source-to-expected-display interval in milliseconds.
     /// Requires an exact RTP match and a calibrated sender clock.
     pub video_capture_to_display_ms: Option<f64>,
+    /// Estimated audio minus video playout position in sender-clock milliseconds.
+    /// Positive values mean audio leads. This excludes physical output devices.
+    pub av_playout_skew_ms: Option<f64>,
     /// Application control-channel RTT, excluding sender processing time.
     /// Available after three compatible clock exchanges; expires after five seconds.
     pub clock_sync_rtt_ms: Option<f64>,
@@ -101,6 +104,14 @@ pub struct ViewerTiming {
 
 impl ViewerTiming {
     fn is_valid(self) -> bool {
+        // The signed difference cannot exceed either browser timestamp's range.
+        const JS_MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+        if self
+            .av_playout_skew_ms
+            .is_some_and(|skew| !skew.is_finite() || skew.abs() > JS_MAX_SAFE_INTEGER)
+        {
+            return false;
+        }
         [
             self.video_jitter_buffer_ms,
             self.audio_jitter_buffer_ms,
@@ -292,6 +303,9 @@ impl BrowserViewer {
         } else {
             ViewerTiming::default()
         };
+        if report.playback_state != "playing" {
+            self.timing.av_playout_skew_ms = None;
+        }
         self.transport.connection_state = report.connection_state;
         self.transport.received_video_packet_count = self
             .transport
@@ -429,6 +443,7 @@ mod tests {
             video_decode_ms: None,
             video_receive_to_display_ms: Some(35.0),
             video_capture_to_display_ms: Some(62.5),
+            av_playout_skew_ms: Some(-23.5),
             clock_sync_rtt_ms: Some(8.0),
             clock_sync_uncertainty_ms: Some(5.0),
         };
@@ -441,6 +456,18 @@ mod tests {
         };
         viewer.report(report.clone()).unwrap();
         assert_eq!(viewer.timing, timing);
+        for skew in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            let mut invalid = report.clone();
+            invalid.timing.av_playout_skew_ms = Some(skew);
+            assert!(viewer.report(invalid).is_err());
+            assert_eq!(viewer.timing, timing);
+        }
+        let mut paused = report.clone();
+        paused.playback_state = "paused".into();
+        viewer.report(paused).unwrap();
+        assert_eq!(viewer.timing.av_playout_skew_ms, None);
+        assert_eq!(viewer.timing.clock_sync_rtt_ms, Some(8.0));
+        viewer.report(report.clone()).unwrap();
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1] {
             for index in 0..7 {
                 let mut invalid = report.clone();
@@ -501,6 +528,7 @@ mod tests {
         assert_eq!(timing.video_jitter_buffer_ms, Some(12.5));
         assert_eq!(timing.video_receive_to_display_ms, None);
         assert_eq!(timing.video_capture_to_display_ms, None);
+        assert_eq!(timing.av_playout_skew_ms, None);
         assert_eq!(timing.clock_sync_rtt_ms, None);
         assert_eq!(timing.clock_sync_uncertainty_ms, None);
         assert!(timing.is_valid());

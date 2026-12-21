@@ -7,7 +7,9 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import socket
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -138,8 +140,62 @@ def await_negotiation_evidence(child, directory, timeout=15):
         return
 
 
+def process_cpu_seconds(processes):
+    """Read cumulative user + system CPU for the two app PIDs, excluding supervisors."""
+    pids = {str(info["pid"]): role for role, info in processes.items()}
+    output = subprocess.check_output(
+        ["ps", "-p", ",".join(pids), "-o", "pid=,time="],
+        text=True, timeout=3, env=dict(os.environ, LC_ALL="C"))
+    times = {}
+    for line in output.splitlines():
+        pid, duration = line.split()
+        match = re.fullmatch(r"([0-9]+):([0-5][0-9]\.[0-9]+)", duration)
+        if not match or pid not in pids:
+            raise ValueError(f"Unexpected macOS process time: {line}")
+        times[pids[pid]] = int(match[1]) * 60 + float(match[2])
+    if set(times) != {"host", "viewer"}:
+        raise RuntimeError("Missing native client CPU time")
+    return times
+
+
+def measure_cpu(directory, processes, host, viewer):
+    def wait_for(name, timeout):
+        deadline = time.monotonic() + timeout
+        while not (directory / name).exists():
+            if host.poll() is not None or viewer.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError(f"Missing playback checkpoint {name}; inspect GUI reports")
+            time.sleep(0.05)
+
+    wait_for("measurement-ready", 60)
+    before = process_cpu_seconds(processes)
+    start = time.monotonic()
+    (directory / "measurement-start").touch()
+    wait_for("measurement-end", 20)
+    after = process_cpu_seconds(processes)
+    elapsed = time.monotonic() - start
+    if elapsed < 10 or any(after[role] < before[role] for role in before):
+        raise RuntimeError("Incomplete CPU interval or counter reset")
+    usage = {role: (after[role] - before[role]) * 100 / elapsed for role in before}
+    record = {"elapsed_seconds": elapsed, "cpu_percent_of_one_core": usage,
+              "cpu_seconds_before": before, "cpu_seconds_after": after}
+    (directory / "cpu.json").write_text(json.dumps(record, indent=2) + "\n")
+    (directory / "measurement-saved").touch()
+    return record
+
+
+def playback_summary(samples):
+    """Summarize sampled diagnostics without substituting zero for missing data."""
+    summary = {"observations": len(samples)}
+    for field in ("videoMs", "skewMs", "uncertaintyMs"):
+        values = [sample[field] for sample in samples if sample[field] is not None]
+        summary[field] = {"count": len(values), "min": min(values), "median": statistics.median(values),
+                          "max": max(values)} if values else None
+    return summary
+
+
 def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=False,
-             viewer_binary=None, host_launcher=None, viewer_launcher=None, hidden_viewer=False):
+             viewer_binary=None, host_launcher=None, viewer_launcher=None, hidden_viewer=False,
+             measure_playback=False):
     directory = output / ("source-lifecycle" if lifecycle else "audio-on" if audio else "audio-off")
     directory.mkdir()
     stop = directory / "host.stop"
@@ -163,6 +219,7 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
                         VIDEO_P2P_GUI_QA_SCENARIO="native-host-visibility" if hidden_viewer else "native-host")
         viewer_env = dict(env, VIDEO_P2P_MVP_CONFIG_DIR=str(directory / "viewer-config"),
                           VIDEO_P2P_GUI_QA_REPORT=str(directory / "viewer.json"),
+                          VIDEO_P2P_GUI_QA_MEASURE=str(measure_playback).lower(),
                           VIDEO_P2P_GUI_QA_SCENARIO="native-viewer-visibility" if hidden_viewer else "native-viewer")
         with client(binary, directory / "host.log", host_env, host_launcher) as (host, host_info):
             processes = {"host": host_info}
@@ -176,6 +233,7 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
                     viewer_started = True
                     processes["viewer"] = viewer_info
                     process_record.write_text(json.dumps(processes, indent=2) + "\n")
+                    cpu = measure_cpu(directory, processes, host, viewer) if measure_playback else None
                     if lifecycle:
                         deadline = time.monotonic() + 60
                         while not (directory / "restored-viewer").exists():
@@ -201,7 +259,9 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
         for role, data in reports.items():
             for check in data.get("results", []):
                 print(check["result"], directory.name, role, check["name"], flush=True)
-        return {"audio": audio, "source": fixture.window, "success": success,
+        samples = reports["viewer"].get("playbackSamples", [])
+        return {"audio": audio, "source": fixture.window, "success": success, "cpu": cpu,
+                "playback": playback_summary(samples) if measure_playback else None,
                 "host_supervisor_exit" if host_launcher else "host_exit": host_code,
                 "viewer_supervisor_exit" if viewer_launcher else "viewer_exit": viewer_code}
     finally:
@@ -224,6 +284,8 @@ def arguments(argv=None):
                         help="start both clients or just the viewer as new macOS app instances")
     parser.add_argument("--probe", type=Path, default=ROOT / "target/debug/examples/capture_probe")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--measure-playback", action="store_true",
+                        help="sample video delay, A/V skew and client process CPU for ten seconds")
     parser.add_argument("--hidden-viewer", action="store_true",
                         help="hide the viewer before Join and verify recovery on the connected peer")
     parser.add_argument("--source-lifecycle", action="store_true",
@@ -284,7 +346,8 @@ def main():
                                             tone, signaling, output, audio, args.source_lifecycle,
                                             args.viewer_binary,
                                             host_launcher=launcher if args.launch_services == "both" else None,
-                                            viewer_launcher=launcher, hidden_viewer=args.hidden_viewer))
+                                            viewer_launcher=launcher, hidden_viewer=args.hidden_viewer,
+                                            measure_playback=args.measure_playback))
         summary["success"] = all(result["success"] for result in results)
     except Exception as error:
         summary["error"] = str(error)

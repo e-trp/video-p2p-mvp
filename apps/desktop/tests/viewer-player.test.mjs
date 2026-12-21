@@ -595,7 +595,7 @@ const videoStats = (timestamp, frames, duration) => ({
   jitterBufferEmittedCount: frames, jitterBufferDelay: duration * 2,
 });
 const noTiming = { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null,
-  video_capture_to_display_ms: null, clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
+  video_capture_to_display_ms: null, av_playout_skew_ms: null, clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
 
 test("receiver timings use per-interval weighted averages in milliseconds", () => {
   const sample = timingSampler();
@@ -842,4 +842,69 @@ test("a missed frame reply temporarily falls back to clock calibration and then 
   assert.equal(retry.byteLength, 12);
   assert.ok(clock.accept(frameReply(retry, 506110, 506000), 6120));
   assert.equal(clock.estimate(6120).captureToDisplay, 70);
+});
+
+function playoutPair(tick, skew = 0) {
+  const stat = (ssrc) => ({ type: "inbound-rtp", ssrc, timestamp: tick * 1000,
+    packetsReceived: tick * 30, jitterBufferEmittedCount: tick * 25,
+    estimatedPlayoutTimestamp: 4_000_000_000_000 + tick * 1000 });
+  const audio = { ...stat(0), mediaType: "audio" };
+  audio.estimatedPlayoutTimestamp += skew;
+  return [["a", audio], ["v", { ...stat(2), kind: "video" }]];
+}
+
+test("A/V playout skew uses sender positions in milliseconds with positive values for audio ahead", () => {
+  const sample = timingSampler();
+  assert.equal(sample(playoutPair(1)).av_playout_skew_ms, null);
+  for (const [tick, skew] of [[2, -15.25], [3, 0], [4, 17.5]]) {
+    assert.equal(sample(playoutPair(tick, skew).reverse()).av_playout_skew_ms, skew);
+  }
+  assert.equal(sample(playoutPair(5), "disconnected").av_playout_skew_ms, null);
+  assert.equal(sample(playoutPair(6)).av_playout_skew_ms, null);
+  assert.equal(sample(playoutPair(7, -9)).av_playout_skew_ms, -9);
+});
+
+test("playout skew rejects missing, ambiguous, stale or mismatched streams", () => {
+  for (const change of [
+    (pair) => pair.pop(), (pair) => pair.shift(),
+    (pair) => pair.push(["other", { ...pair[0][1], ssrc: 3 }]),
+    (pair) => { pair[0][0] = "new"; }, (pair) => { pair[1][1].ssrc = 7; },
+    (pair) => { pair[0][1].timestamp++; }, (pair) => { pair[0][1].isRemote = true; },
+    (pair) => { pair[1][1].kind = "audio"; },
+  ]) {
+    const sample = timingSampler();
+    sample(playoutPair(1));
+    const pair = playoutPair(2);
+    change(pair);
+    assert.equal(sample(pair).av_playout_skew_ms, null);
+  }
+  for (const field of ["timestamp", "estimatedPlayoutTimestamp", "packetsReceived", "jitterBufferEmittedCount"]) {
+    for (const value of [undefined, null, NaN, Infinity, -1, "100", playoutPair(1)[0][1][field]]) {
+      const sample = timingSampler();
+      sample(playoutPair(1));
+      const pair = playoutPair(2);
+      pair[0][1][field] = value;
+      assert.equal(sample(pair).av_playout_skew_ms, null, field + "=" + value);
+    }
+  }
+});
+
+test("pause and stream replacement cannot carry playout skew into a new interval", async (t) => {
+  const { player, peer, video } = await framePlayer(t);
+  const measure = (tick) => collectReport(new Map(playoutPair(tick, -20)), peer, video, player.context).timing.av_playout_skew_ms;
+  assert.equal(measure(1), null);
+  assert.equal(measure(2), -20);
+  video.pause();
+  assert.equal(measure(3), null);
+  await video.play();
+  assert.equal(measure(4), null);
+  assert.equal(measure(5), -20);
+  video.pause();
+  await video.play();
+  assert.equal(measure(6), null, "Pause between polls resets the baseline");
+  assert.equal(measure(7), -20);
+  peer.ontrack({ track: { id: "audio", kind: "audio", stop() {} } });
+  await until(() => video.srcObject.getTracks().length === 2);
+  assert.equal(measure(8), null);
+  assert.equal(measure(9), -20);
 });

@@ -193,12 +193,18 @@ try {
   let timingSnapshot;
   do {
     timingSnapshot = await invoke("snapshot");
-    if (supportedTimings.every((name) => Number.isFinite(timingSnapshot.timing?.[name]))) break;
+    if (supportedTimings.every((name) => Number.isFinite(timingSnapshot.timing?.[name]))
+        && (!${clockSyncMode} || Number.isFinite(timingSnapshot.timing.av_playout_skew_ms))) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
   } while (Date.now() < timingDeadline);
   if (!supportedTimings.every((name) => Number.isFinite(timingSnapshot.timing?.[name]) && timingSnapshot.timing[name] >= 0)) {
     throw new Error("Available receiver timing did not reach the Rust snapshot: " + JSON.stringify(timingSnapshot));
   }
+  if (${clockSyncMode} && !Number.isFinite(timingSnapshot.timing.av_playout_skew_ms)) {
+    const inbound = [...(await player.context.peer.getStats()).values()].filter((stat) => stat.type === "inbound-rtp");
+    throw new Error("Missing signed A/V playout skew: " + JSON.stringify({ inbound, timingSnapshot }));
+  }
+  if (Number.isFinite(timingSnapshot.timing.av_playout_skew_ms)) supportedTimings.push("av_playout_skew_ms");
   if (!frameTimingSupported && timingSnapshot.timing.video_receive_to_display_ms !== null) {
     throw new Error("Unavailable frame timing must remain null");
   }
@@ -411,7 +417,7 @@ try {
     assert.ok(loss.after.audio_samples > loss.before.audio_samples + 48000, "audio reception stopped after signaling EOF");
     assert.ok(loss.amplitude > 0.001, "decoded audio became silent after signaling EOF");
   }
-  console.log(`${chromeMode ? "Chrome" : "WKWebView"} playback passed: ${result.width}x${result.height}, ${result.backend.video_frames} decoded frames, ${result.backend.audio_samples} audio samples; stop released media.${clockSyncMode ? " Receive-only RTCP clock exchange and frame-estimate availability verified." : ""}${recoveryMode ? " Browser RTCP keyframe recovery verified." : ""}${signalingDisconnectMode ? " Signaling EOF detected while video/audio continued on the same peer." : ""}`);
+  console.log(`${chromeMode ? "Chrome" : "WKWebView"} playback passed: ${result.width}x${result.height}, ${result.backend.video_frames} decoded frames, ${result.backend.audio_samples} audio samples; stop released media.${clockSyncMode ? " Receive-only RTCP clock exchange, frame estimates and A/V playout skew verified." : ""}${recoveryMode ? " Browser RTCP keyframe recovery verified." : ""}${signalingDisconnectMode ? " Signaling EOF detected while video/audio continued on the same peer." : ""}`);
 } catch (error) {
   playbackError = error;
   console.error(JSON.stringify({ browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, clockSyncMode, stalledGathering, browserStartupDelayMs,

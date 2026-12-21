@@ -156,6 +156,54 @@
   const checkpoint = (name, publish = false) => invoke("gui_qa_checkpoint", { name, publish });
   const checkpointWait = (name) => until(() => checkpoint(name), `native checkpoint ${name}`, 30000);
   async function refresh() { await click("flow-refresh-btn"); }
+  async function checkPlayoutSkew(expectAudio) {
+    const field = "av_playout_skew_ms";
+    if (expectAudio) {
+      await until(async () => Number.isFinite((await snapshot()).viewer_timing[field]),
+        "paired sender playout timestamps", 12000);
+    }
+    await refresh();
+    const displayed = row("capture-runtime", "A/V Playout Skew (estimated, + audio ahead)");
+    const value = (await snapshot()).viewer_timing[field];
+    assert(expectAudio ? /^-?[0-9]+\.[0-9]ms$/.test(displayed) && Number.isFinite(value)
+      : displayed === "n/a" && value === null, "Incorrect A/V skew availability or units");
+    return { displayed, skewMs: value };
+  }
+  async function measurePlayback() {
+    await checkpoint("measurement-ready", true);
+    await checkpointWait("measurement-start");
+    const samples = evidence.playbackSamples = [];
+    const start = performance.now();
+    const peer = peers.at(-1);
+    try {
+      for (let i = 0; i <= 10; i++) {
+        if (i) await sleep(1000);
+        const state = await snapshot();
+        const video = el("viewer-video");
+        const timing = state.viewer_timing;
+        samples.push({ elapsedMs: performance.now() - start, width: video.videoWidth, height: video.videoHeight,
+          frames: state.decoded_video_frame_count, audioPackets: state.received_audio_packet_count,
+          videoMs: timing.video_capture_to_display_ms, skewMs: timing.av_playout_skew_ms,
+          uncertaintyMs: timing.clock_sync_uncertainty_ms });
+        assert(peers.at(-1) === peer && peer.connectionState === "connected" && !video.paused
+          && document.visibilityState === "visible", "Playback interrupted during measurement");
+      }
+    } finally {
+      await checkpoint("measurement-end", true);
+      await checkpointWait("measurement-saved");
+    }
+    const first = samples[0], last = samples.at(-1);
+    assert(last.frames > first.frames && samples.some((sample) => Number.isFinite(sample.videoMs)),
+      "Missing video progress or capture-to-display samples");
+    if (config.native_audio) {
+      assert(last.audioPackets > first.audioPackets && samples.some((sample) => Number.isFinite(sample.skewMs)),
+        "Missing audio progress or playout skew");
+    } else {
+      assert(samples.every((sample) => sample.audioPackets === 0 && sample.skewMs === null),
+        "Audio opt-out reported audio or playout skew");
+    }
+    return { frames: last.frames - first.frames, elapsedMs: last.elapsedMs - first.elapsedMs };
+  }
   async function selectPreferenceSource() {
     const options = [...el("source-picker").options];
     assert(options.length > 0, "No source/fallback options");
@@ -750,6 +798,10 @@
           if (supported) assert(/^[0-9]+\.[0-9]ms$/.test(uncertainty), "Missing video clock uncertainty");
           return { supported, displayed, uncertainty };
         });
+        if (config.measure_playback && mediaReady) {
+          await check("Native A/V playout skew follows audio selection", () => checkPlayoutSkew(config.native_audio));
+          await check("Native playback advances during CPU sampling", measurePlayback);
+        }
         if (hiddenStart && mediaReady) await checkpointWait("publication-checked");
         if (config.native_alternate_source_id) {
           assert(mediaReady && audio?.state === "running", "Source lifecycle requires decoded native audio/video");
@@ -822,7 +874,9 @@
           if (hiddenStart) assert(peer === connectedPeer && (await snapshot()).viewer_generation === generation,
             "Native viewer peer or generation changed before Stop");
           await stopRemainsStopped();
-          assert((await snapshot()).viewer_timing.video_capture_to_display_ms === null, "Stop retained video delay");
+          const timing = (await snapshot()).viewer_timing;
+          assert(timing.video_capture_to_display_ms === null && timing.av_playout_skew_ms === null,
+            "Stop retained video delay or A/V skew");
           assert(tracks.every((track) => track.readyState === "ended") && peer.signalingState === "closed", "Native viewer retained peer/tracks");
           return { tracks: tracks.map((track) => ({ kind: track.kind, state: track.readyState })) };
         });
@@ -982,6 +1036,7 @@
         for (const [name] of fields) assert(/^[0-9]+\.[0-9]ms$/.test(displayed[name]), `Missing sender clock row: ${name}`);
         return { displayed, timing: lastClockState.viewer_timing };
       });
+      await check("Signed A/V playout skew reaches the diagnostic table", () => checkPlayoutSkew(true));
       await check("Sound control state and pause/resume", async () => {
         if (!mediaReady) return { qaResult: "BLOCKED", reason: "Visible decoded playback prerequisite failed; trusted gestures remain separate QA" };
         await visibleViewerPlayback();
@@ -992,7 +1047,9 @@
         el("viewer-video").pause(); await sleep(120);
         assert(el("viewer-video").paused, "Pause did not apply");
         await until(async () => (await snapshot()).viewer_timing.video_receive_to_display_ms === null, "paused frame timing cleared");
-        assert((await snapshot()).viewer_timing.video_capture_to_display_ms === null, "Paused capture timing remained visible");
+        const pausedTiming = (await snapshot()).viewer_timing;
+        assert(pausedTiming.video_capture_to_display_ms === null && pausedTiming.av_playout_skew_ms === null,
+          "Pause retained video delay or A/V skew");
         assert(Number.isFinite((await snapshot()).viewer_timing.clock_sync_rtt_ms), "Pause lost sender calibration");
         await el("viewer-video").play();
         assert(!el("viewer-video").paused, "Resume did not apply");

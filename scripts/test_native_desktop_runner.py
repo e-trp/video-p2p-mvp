@@ -204,6 +204,52 @@ class NativeDesktopRunnerTests(unittest.TestCase):
                                      "viewer": {"pid": 102, "binary": str(self.viewer)}})
         self.assertTrue((self.root / "audio-on/host.stop").exists())
 
+    def test_process_cpu_uses_client_pids_and_parses_minutes_and_fractional_seconds(self):
+        processes = {"host": {"pid": 42, "supervisor_pid": 11},
+                     "viewer": {"pid": 53, "supervisor_pid": 12}}
+        with patch.object(runner.subprocess, "check_output", return_value=" 53  0:05.25\n 42  1:04.12\n") as ps:
+            self.assertEqual(runner.process_cpu_seconds(processes), {"host": 64.12, "viewer": 5.25})
+            self.assertEqual(ps.call_args.args[0], ["ps", "-p", "42,53", "-o", "pid=,time="])
+        for output in ("42 0:00.00", "42 0:99.00\n53 0:05.00", "42 0:00.00\n12 0:01.00"):
+            with self.subTest(output=output), patch.object(runner.subprocess, "check_output", return_value=output), \
+                    self.assertRaises((ValueError, RuntimeError)):
+                runner.process_cpu_seconds(processes)
+
+    def test_playback_summary_preserves_signed_skew_zero_and_missing_samples(self):
+        samples = [{"videoMs": 12, "skewMs": value, "uncertaintyMs": None}
+                   for value in (0, None, -4, 8, -9)]
+        summary = runner.playback_summary(samples)
+        self.assertEqual(summary["observations"], 5)
+        self.assertEqual(summary["skewMs"], {"count": 4, "min": -9, "median": -2, "max": 8})
+        self.assertIsNone(summary["uncertaintyMs"])
+
+    def test_cpu_averages_use_real_elapsed_time_and_allow_more_than_one_core(self):
+        self.assertTrue(self.arguments("--measure-playback").measure_playback)
+        for marker in ("measurement-ready", "measurement-end"):
+            (self.root / marker).touch()
+        readings = [{"host": 5, "viewer": 4}, {"host": 23, "viewer": 7}]
+        with patch.object(runner, "process_cpu_seconds", side_effect=readings), \
+                patch.object(runner.time, "monotonic", side_effect=[0, 1, 2, 13]):
+            runner.measure_cpu(self.root, {}, Mock(), Mock())
+        record = json.loads((self.root / "cpu.json").read_text())
+        self.assertEqual(record["cpu_percent_of_one_core"], {"host": 150, "viewer": 25})
+        self.assertEqual(record["elapsed_seconds"], 12)
+        self.assertTrue((self.root / "measurement-saved").exists())
+
+    def test_cpu_measurement_rejects_early_exit_short_interval_or_counter_reset(self):
+        with self.assertRaisesRegex(RuntimeError, "measurement-ready"):
+            runner.measure_cpu(self.root, {}, Mock(), Mock())
+        for marker in ("measurement-ready", "measurement-end"):
+            (self.root / marker).touch()
+        for elapsed, end in [(9.9, 3), (10, 0)]:
+            readings = [{"host": 1, "viewer": 2}, {"host": end, "viewer": 3}]
+            with patch.object(runner, "process_cpu_seconds", side_effect=readings), \
+                    patch.object(runner.time, "monotonic", side_effect=[0, 0, 0, elapsed]), \
+                    self.assertRaisesRegex(RuntimeError, "Incomplete CPU"):
+                runner.measure_cpu(self.root, {}, Mock(), Mock())
+        self.assertFalse((self.root / "cpu.json").exists())
+        self.assertFalse((self.root / "measurement-saved").exists())
+
     def test_hidden_start_pairs_host_and_viewer_visibility_checks(self):
         args = self.arguments("--hidden-viewer")
         self.assertEqual(self.run_case(hidden_viewer=args.hidden_viewer),

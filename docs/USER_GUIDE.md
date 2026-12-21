@@ -75,6 +75,8 @@ Capture defaults are 30 fps and at most 1280x720. H.264 defaults to 2 Mbit/s and
 | Encoded H.264 / Encoded Opus | Successfully published encoded access units/packets on the host |
 | Received Video RTP / Received Audio RTP | Received RTP packets; fragmentation means counts differ from encoded video frames |
 | Decoded Video / Received Audio Samples | WebView stats, when exposed; decoded frames and received audio samples do not by themselves prove audible speaker output |
+| Video Capture to Display (sample, estimated) | Time from capture to expected display for one matched video frame |
+| A/V Playout Skew (estimated, + audio ahead) | Positive means audio leads, negative means video leads. Missing or inactive audio gives `n/a`. See [timing details](VIEWER_PLAYBACK.md#receiver-timing-measurements) |
 | Keyframe Requests / Published Keyframes / Keyframe Pending | Host RTCP refresh requests, all published keyframes, and pending refresh state |
 | ICE Path / RTT / Bitrate / Bytes / Packet Loss | Peer stats when available; Rust host and WebView viewer expose different fields |
 | Status / Permission / Origin | Capture runtime, permission probe, and runtime/fallback catalog status |
@@ -106,4 +108,4 @@ Run them in separate terminals with signaling available. They do not capture or 
 
 ## Limits
 
-Linux capture/encoding, invite/auth flows, TLS signaling, managed STUN/TURN, quality adaptation, A/V skew/latency measurements, and release validation remain open. macOS bundle configuration and build scripts exist; signing/notarization and packaged playback have not been validated. [TODO](../todo.md) separates implemented work from outstanding implementation and QA.
+Linux capture/encoding, invite/auth flows, TLS signaling, managed STUN/TURN, quality adaptation, independent timing validation across machines, and release validation remain open. macOS bundle configuration and build scripts exist; signing/notarization and packaged playback have not been validated. [TODO](../todo.md) separates implemented work from outstanding implementation and QA.

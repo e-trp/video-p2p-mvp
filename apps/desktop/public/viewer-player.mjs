@@ -39,7 +39,7 @@ export class ViewerPlayer {
       pendingIce: [], localIce: [], answerSent: false, outgoing: Promise.resolve(),
       state: "waiting", error: null, lastStats: 0, report: null, dataReady: false,
       timer: null, wake: null, finishGathering: null, retryingGather: false,
-      timingHistory: new Map(),
+      timingHistory: new Map(), playoutActive: false,
       frameObserver: null,
       senderClock: new SenderClock(), controlChannel: null,
     };
@@ -244,6 +244,7 @@ export class ViewerPlayer {
   }
 
   clearFrameTiming(context) {
+    context.playoutActive = false;
     context.senderClock.clearFrames();
     if (context.frameObserver) {
       context.frameObserver.latest = null;
@@ -253,6 +254,7 @@ export class ViewerPlayer {
   }
 
   stopFrameObservation(context) {
+    context.playoutActive = false;
     context.senderClock.clearFrames();
     const observer = context.frameObserver;
     context.frameObserver = null;
@@ -427,12 +429,40 @@ function emptyReport() {
 
 function emptyTiming() {
   return { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null,
-    video_capture_to_display_ms: null, clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
+    video_capture_to_display_ms: null, av_playout_skew_ms: null, clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
+}
+
+// Only compare a single pair from the same sender and statistics instant.
+// WebRTC can extrapolate playout through silence or a stall, so require both
+// fresh packets and media leaving each jitter buffer since the previous poll.
+function playoutSkew(previous, current) {
+  if (current.size !== 2 || previous.size !== 2) return null;
+  let audio, video;
+  for (const [id, stat] of current) {
+    const before = previous.get(id);
+    const kind = stat.kind ?? stat.mediaType;
+    if (!before || (before.kind ?? before.mediaType) !== kind
+        || !Number.isInteger(stat.ssrc) || stat.ssrc < 0 || stat.ssrc > 0xffffffff
+        || stat.ssrc !== before.ssrc) return null;
+    for (const field of ["timestamp", "estimatedPlayoutTimestamp"]) {
+      if (![before[field], stat[field]].every((value) => Number.isFinite(value) && value >= 0
+          && value <= Number.MAX_SAFE_INTEGER) || stat[field] <= before[field]) return null;
+    }
+    for (const field of ["packetsReceived", "jitterBufferEmittedCount"]) {
+      if (!Number.isSafeInteger(before[field]) || before[field] < 0
+          || !Number.isSafeInteger(stat[field]) || stat[field] <= before[field]) return null;
+    }
+    if (kind === "audio") audio = stat;
+    else video = stat;
+  }
+  if (!audio || !video || audio.timestamp !== video.timestamp) return null;
+  // Both track positions are already in sender-clock milliseconds.
+  return audio.estimatedPlayoutTimestamp - video.estimatedPlayoutTimestamp;
 }
 
 // Cumulative WebRTC durations are seconds. Difference matching per-stream counters
 // to describe only newly emitted samples/decoded frames, never a stale lifetime average.
-function collectTiming(stats, peer, context) {
+function collectTiming(stats, peer, video, context) {
   const previous = context.timingHistory ?? new Map();
   const current = new Map();
   context.timingHistory = current;
@@ -443,6 +473,8 @@ function collectTiming(stats, peer, context) {
     observer.mean = null;
     observer.count = 0;
   }
+  const previousActive = context.playoutActive;
+  context.playoutActive = peer.connectionState === "connected" && context.state === "playing" && !video.paused;
   if (peer.connectionState !== "connected") return emptyTiming();
   const clock = context.senderClock?.estimate(performance.now());
   if (clock) {
@@ -460,6 +492,7 @@ function collectTiming(stats, peer, context) {
       current.set(id, { ...stat });
     }
   }
+  if (previousActive && context.playoutActive) result.av_playout_skew_ms = playoutSkew(previous, current);
   for (const [name, kind, duration, count] of metrics) {
     let seconds = 0;
     let emitted = 0;
@@ -488,7 +521,7 @@ export function collectReport(stats, peer, video, context) {
   const result = { ...emptyReport(), connection_state: peer.connectionState ?? "new",
     playback_state: playback.state, error: playback.error, data_channel_ready: context.dataReady,
     stats_reports: stats.size };
-  result.timing = collectTiming(stats, peer, context);
+  result.timing = collectTiming(stats, peer, video, context);
   let selectedPair = null;
   for (const stat of stats.values()) {
     if (stat.type === "inbound-rtp" && !stat.isRemote) {

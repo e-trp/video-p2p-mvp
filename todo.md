@@ -106,7 +106,7 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 ## PARTIALLY COMPLETED — INCOMPLETE
 
 - [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
-- [ ] **M1-F1** — [Receiver timing](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [absolute source timestamps](docs/MEDIA_PIPELINE.md#absolute-source-timestamps), [RTCP exchange](docs/MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange), [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) and [sampled video capture-to-display timing](docs/MEDIA_PIPELINE.md#video-frame-correlation) are implemented. Cross-machine accuracy, audio playout correlation, A/V skew and CPU under a stated load remain open.
+- [ ] **M1-F1** — [Receiver timing and signed A/V playout skew](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [absolute source timestamps](docs/MEDIA_PIPELINE.md#absolute-source-timestamps), [RTCP exchange](docs/MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange), [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) and [sampled video delay](docs/MEDIA_PIPELINE.md#video-frame-correlation) are implemented. The [native measurement run](docs/GUI_TAURI.md#playback-and-cpu-measurements) records timing and client CPU. Repeatability, independent cross-machine accuracy and physical output validation remain open. See [BUG-037](docs/BUGS.md#bug-037-native-playback-measurement-ends-early).
 - [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. Resolve [BUG-034](docs/BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) so the packaged helpers start without the build tree. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
 | Outcome | Existing implementation | Required completion |
@@ -156,7 +156,7 @@ Every block ends with the [full-project QA/version gate](docs/QA_CHECKLIST.md#fu
 
 ### M1 — Measurable macOS Streaming and Media Controls
 
-- [ ] **M1-F1:** A/V sync monitoring and capture-to-render latency instrumentation with explicit units, diagnostics, and measurements on actual media; browser playout already exists, skew measurement does not.
+- [ ] **M1-F1:** A/V sync monitoring and capture-to-render latency instrumentation with explicit units, diagnostics, and measurements on actual media; verify the estimates against an independent reference on two machines.
 - [ ] **M1-F2:** Quality/FPS/resolution/bitrate presets applied through UI and backend configuration, with validation and persisted settings; current defaults are fixed in the backend.
 - [ ] **M1-F3:** Audio-routing settings and supported-source behavior with clear platform limitations; preserve existing Include Audio behavior.
 

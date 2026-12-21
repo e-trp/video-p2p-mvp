@@ -64,7 +64,9 @@ Host snapshots expose `encoded_video_frame_count` and `encoded_audio_packet_coun
 
 Receiver snapshots now include optional jitter-buffer/video-decode interval durations and estimated receive-to-display timing in milliseconds; [measurement semantics](VIEWER_PLAYBACK.md#receiver-timing-measurements) distinguish these from end-to-end latency. Media remains inside the WebView; only numeric diagnostics cross IPC.
 
-Remaining work includes A/V timing, cross-machine validation of video latency, adaptive bitrate/pacing, weak-network validation, Linux video encoding, and Linux WebView playback QA. See [the viewer guide](VIEWER_PLAYBACK.md) for playback and interoperability tests and [TODO](../todo.md) for completion status. Current fixed defaults and bounded queues are initial backpressure measures. ScreenCaptureKit permission and actual source/audio behavior still require manual desktop QA.
+The viewer reports optional signed `av_playout_skew_ms` from two advancing inbound tracks. Rust callers constructing exhaustive `ViewerTiming` literals must provide the field. Older reports deserialize it as absent. Only this offset may be negative. See [viewer diagnostics](VIEWER_PLAYBACK.md#receiver-timing-measurements) and the [macOS measurement procedure](GUI_TAURI.md#playback-and-cpu-measurements).
+
+Remaining work includes independent validation of physical A/V sync and cross-machine video latency, adaptive bitrate/pacing, weak-network validation, Linux video encoding, and Linux WebView playback QA. See [the viewer guide](VIEWER_PLAYBACK.md) for playback and interoperability tests and [TODO](../todo.md) for completion status. Current fixed defaults and bounded queues are initial backpressure measures. ScreenCaptureKit permission and actual source/audio behavior still require manual desktop QA.
 
 ## Keyframe Recovery
 

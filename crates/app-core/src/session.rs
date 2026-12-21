@@ -2208,6 +2208,7 @@ mod tests {
                         video_decode_ms: Some(2.5),
                         video_receive_to_display_ms: Some(25.0),
                         video_capture_to_display_ms: Some(62.5),
+                        av_playout_skew_ms: Some(12.75),
                         clock_sync_rtt_ms: Some(8.0),
                         clock_sync_uncertainty_ms: Some(5.0),
                     },
@@ -2225,6 +2226,7 @@ mod tests {
         assert_eq!(live.viewer_timing.video_decode_ms, Some(2.5));
         assert_eq!(live.viewer_timing.video_receive_to_display_ms, Some(25.0));
         assert_eq!(live.viewer_timing.video_capture_to_display_ms, Some(62.5));
+        assert_eq!(live.viewer_timing.av_playout_skew_ms, Some(12.75));
         assert_eq!(live.viewer_timing.clock_sync_rtt_ms, Some(8.0));
         assert_eq!(live.viewer_timing.clock_sync_uncertainty_ms, Some(5.0));
         assert_eq!(live.viewer_timing.video_jitter_buffer_ms, Some(15.0));
