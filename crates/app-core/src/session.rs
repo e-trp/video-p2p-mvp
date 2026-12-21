@@ -1,3 +1,4 @@
+use crate::VideoPreset;
 use crate::capture_catalog::{
     CaptureCatalogSnapshot, current_capture_catalog, describe_permission_state,
     new_capture_runtime, selected_source_label,
@@ -11,7 +12,7 @@ use crate::protocol::{
 use crate::signaling::{SignalingConnection, SignalingEvent};
 use crate::viewer::{BrowserViewer, ViewerPlaybackReport, ViewerSignalingBatch, ViewerTiming};
 use capture_core::{
-    AudioBuffer, CapturePermissionState, CaptureSelection, CaptureStreamConfig, CaptureStreamEvent,
+    AudioBuffer, CapturePermissionState, CaptureSelection, CaptureStreamEvent,
     CaptureStreamRuntime, CaptureStreamStatus, VideoFrame, VideoPixelFormat,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -64,6 +65,8 @@ pub struct SessionSnapshot {
     pub source_label: Option<String>,
     pub selected_source_id: Option<String>,
     pub selected_source_audio: bool,
+    /// Saved profile for native host capture.
+    pub video_preset: VideoPreset,
     pub capture_backend: String,
     pub capture_permission_state: String,
     pub capture_runtime_status: String,
@@ -145,6 +148,7 @@ struct SessionState {
     source_label: Option<String>,
     capture_catalog: CaptureCatalogSnapshot,
     capture_selection: Option<CaptureSelection>,
+    video_preset: VideoPreset,
     ui_preferences: UiPreferences,
     active_peer: Option<String>,
     logs: Vec<String>,
@@ -185,6 +189,7 @@ impl Default for SessionState {
             source_label: None,
             capture_catalog: current_capture_catalog(),
             capture_selection: None,
+            video_preset: VideoPreset::default(),
             ui_preferences: UiPreferences::default(),
             active_peer: None,
             logs: vec![stamp("session manager initialized")],
@@ -537,6 +542,33 @@ impl SessionManager {
         Ok(self.snapshot())
     }
 
+    /// Save a profile for the next native capture without interrupting an active stream.
+    /// Returns an error for unknown IDs, changes during startup or capture, or a failed save.
+    pub fn set_video_preset(&mut self, id: &str) -> Result<SessionSnapshot, String> {
+        let preset = VideoPreset::from_id(id).ok_or("Unknown video quality preset")?;
+        if preset == self.state.video_preset {
+            return Ok(self.snapshot());
+        }
+        if self.state.capture_runtime.as_ref().is_some_and(|runtime| {
+            matches!(
+                runtime.status(),
+                CaptureStreamStatus::Starting | CaptureStreamStatus::Running
+            )
+        }) {
+            return Err("Stop native capture before changing video quality".into());
+        }
+        self.preferences.save(&PersistedSessionConfig {
+            video_preset: preset,
+            ..self.preference_snapshot()
+        })?;
+        // A stopped worker retains its encoder configuration across restarts.
+        self.stop_capture_runtime_without_snapshot();
+        self.reset_native_capture_diagnostics();
+        self.state.video_preset = preset;
+        self.push_log(format!("video quality preset saved: {id}"));
+        Ok(self.snapshot())
+    }
+
     pub fn select_capture_source(
         &mut self,
         source_id: String,
@@ -646,8 +678,11 @@ impl SessionManager {
                 .ok_or_else(|| "host transport is unavailable".to_string())?
                 .encoded_publisher()
                 .map_err(|error| error.to_string())?;
-            self.state.capture_runtime =
-                Some(Box::new(MediaPipelineRuntime::new(backend, publisher)));
+            self.state.capture_runtime = Some(Box::new(MediaPipelineRuntime::new(
+                backend,
+                publisher,
+                self.state.video_preset,
+            )));
         }
 
         let Some(runtime) = self.state.capture_runtime.as_mut() else {
@@ -659,18 +694,13 @@ impl SessionManager {
 
         let source_id = selection.source_id.clone();
         let include_audio = selection.include_audio;
-        let result = runtime.start(CaptureStreamConfig {
-            selection,
-            target_fps: Some(30),
-            max_width: Some(1280),
-            max_height: Some(720),
-        });
+        let result = runtime.start(self.state.video_preset.capture_config(selection));
 
         match result {
             Ok(()) => {
                 self.reset_native_capture_diagnostics();
                 self.push_log(format!(
-                    "native capture stream start requested for source={source_id} include_audio={include_audio}"
+                    "native capture stream start requested for source={source_id} include_audio={include_audio} video_preset={}", self.state.video_preset.id()
                 ));
                 self.poll_capture_runtime_events();
                 Ok(self.snapshot())
@@ -1002,6 +1032,7 @@ impl SessionManager {
                 .capture_selection
                 .as_ref()
                 .map(|selection| selection.source_id.clone()),
+            video_preset: self.state.video_preset,
             selected_source_audio: self
                 .state
                 .capture_selection
@@ -1773,6 +1804,7 @@ impl SessionManager {
         self.state.ice_servers = persisted.ice_servers;
         self.state.source_label = persisted.source_label;
         self.state.capture_selection = persisted.capture_selection;
+        self.state.video_preset = persisted.video_preset;
         self.state.ui_preferences = persisted.ui_preferences;
 
         if let Some(label) = selected_source_label(
@@ -1783,17 +1815,20 @@ impl SessionManager {
         }
     }
 
-    fn persist_preferences(&mut self) {
-        let persisted = PersistedSessionConfig {
+    fn preference_snapshot(&self) -> PersistedSessionConfig {
+        PersistedSessionConfig {
+            video_preset: self.state.video_preset,
             room: self.state.room.clone(),
             signaling_addr: self.state.signaling_addr.clone(),
             source_label: self.state.source_label.clone(),
             capture_selection: self.state.capture_selection.clone(),
             ice_servers: self.state.ice_servers.clone(),
             ui_preferences: self.state.ui_preferences,
-        };
+        }
+    }
 
-        if let Err(error) = self.preferences.save(&persisted) {
+    fn persist_preferences(&mut self) {
+        if let Err(error) = self.preferences.save(&self.preference_snapshot()) {
             self.push_log(format!("failed to persist session preferences: {error}"));
         }
     }
@@ -2499,6 +2534,50 @@ mod tests {
         }));
         manager.persist_preferences();
         (manager, directory, stops)
+    }
+
+    #[test]
+    fn video_quality_changes_require_stopped_capture_and_survive_reset() {
+        let (mut manager, directory, stops) = catalog_regression_host();
+        assert!(manager.set_video_preset("invalid").is_err());
+        assert_eq!(
+            manager
+                .set_video_preset("standard")
+                .unwrap()
+                .capture_runtime_status,
+            "running"
+        );
+        assert!(
+            manager
+                .set_video_preset("economy")
+                .unwrap_err()
+                .contains("Stop native capture")
+        );
+        assert_eq!(stops.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            manager.stop_capture_stream().capture_runtime_status,
+            "stopped"
+        );
+        let saved = manager.set_video_preset("economy").unwrap();
+        assert_eq!(saved.selected_source_id.as_deref(), Some("native-source"));
+        assert_eq!(saved.capture_runtime_status, "not_started");
+        assert_eq!(saved.video_preset.id(), "economy");
+        assert_eq!(manager.reset().video_preset.id(), "economy");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn failed_profile_save_keeps_previous_video_quality() {
+        let (mut manager, directory) = new_test_manager("video-save-error");
+        fs::create_dir_all(directory.join("session.conf")).unwrap();
+        assert!(
+            manager
+                .set_video_preset("high")
+                .unwrap_err()
+                .contains("failed to write")
+        );
+        assert_eq!(manager.snapshot().video_preset.id(), "standard");
+        fs::remove_dir_all(directory).unwrap();
     }
 
     fn failed_catalog(permission_state: CapturePermissionState) -> super::CaptureCatalogSnapshot {

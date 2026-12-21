@@ -21,7 +21,7 @@ Opening the HTML outside Tauri shows a static preview without Rust session comma
 | Session | Room and TCP address, custom ICE entries, save, stop, reset, manual reconnect |
 | Capture | Runtime/fallback catalog, immediate source/audio selection, native start/poll/stop, raw/encoded/received diagnostics |
 | Diagnostics | Capture status, SDP/ICE state, selected path/RTT/bytes/loss when available, keyframe counters, recovery guidance, logs |
-| Preferences | Persisted room/signaling/ICE/source and Auto Refresh interval; draft form edits survive background refresh |
+| Preferences | Persisted room/signaling/ICE/source, Video Quality and Auto Refresh interval; draft form edits survive background refresh |
 | Local demo | Simulated session/readiness state without capture, WebRTC, or media delivery |
 | Debug | Send Test Frame / Push Debug Capture Burst inject non-playable transport smoke payloads |
 
@@ -30,6 +30,8 @@ Actions use a shared busy state. Backend-provided labels are escaped when render
 The IPC command argument contract is explicitly `snake_case`, matching the frontend (for example `signaling_addr`, `ice_servers`, `source_id`, and `include_audio`). Required and optional arguments use the same convention. String IPC rejections are displayed with their original reason. Prototype readiness updates on form input, including when Auto Refresh is disabled. Expanded diagnostics and long detail values stay within the window width.
 
 If discovery fails after a runtime catalog was obtained, the GUI shows `cachedruntime` and the latest error/permission notes, retaining the last source list and selection. A cached list does not prove current availability; native startup validates again. Lost/unknown permission stops active capture. A failed UI refresh retains the last confirmed session controls/source options and marks the runtime badge or catalog notes as incomplete/stale; a later successful refresh clears that state. Only a successful catalog can establish source disappearance and trigger rebinding.
+
+**Video Quality** uses the [profiles](USER_GUIDE.md#video-quality) returned by `project_status`. The `set_video_preset` command accepts a preset ID. Starting or running capture locks the picker, and the backend rejects changes until capture stops. An unknown ID or a failed save leaves the previous profile selected. Changing profiles discards a stopped worker so the next start uses matching capture and encoder settings.
 
 Source/audio changes stop active capture; Start Native Capture starts the new selection. Reconnect rebuilds the current role but does not restart host capture automatically. The [host signaling worker](ARCHITECTURE.md) and viewer signaling pump run even when Auto Refresh is disabled before joining.
 
@@ -47,7 +49,7 @@ Auto Refresh preserves source options while the picker has focus or its native p
 ## Not Yet Completed
 
 - Invite-code/link generation and authenticated room access; current pairing uses a manually entered room string.
-- Bitrate, FPS, resolution, and audio-routing settings in the UI; current capture/codec defaults are fixed by the backend.
+- Audio routing controls and native playback verification across video presets.
 - Actual macOS permission/source/audio and packaged playback QA.
 - Linux portal source-selection/capture flow and Linux WebView playback QA.
 - Signed and notarized macOS release validation and Debian installer acceptance.
@@ -71,7 +73,7 @@ Run `node scripts/test-tauri-gui.mjs --scenario source-picker` for the focused s
 
 The same scenario holds the real session mutex on a QA worker for two seconds, submits a production snapshot command, and verifies that native window-state commands respond before the mutex is released. The queued snapshot must still return the stopped session, and unknown commands/missing arguments must reject. See [BUG-017 closure](BUGS.md#bug-017-session-commands-block-the-native-window-event-loop). This controlled contention check is independent of actual ScreenCaptureKit source-replacement acceptance.
 
-For the focused preference lifecycle, run `node scripts/test-tauri-gui.mjs --scenario preferences`. The runner compiles a silent Cocoa fixture from `scripts/native-capture-fixture.m` with Xcode Command Line Tools. Its window belongs to a separate process and survives both the saving client and the restoring client. The restore phase checks the exact saved source ID and audio opt-out, then the runner closes only its fixture and starts a third client to verify missing-source cleanup without idle rebinding. The default run and `--scenario controls` include these restore/removal phases. The former standalone `--scenario restore` is replaced by `--scenario preferences` so restoration cannot accidentally use an expired fixture. Native removal requires Screen Recording permission; fallback preference restoration is checked separately and native removal stays BLOCKED when only example sources are available. `preference-source.json`, `saved-session.conf`, and per-phase reports preserve the source identity, settings and outcomes. See [BUG-018 closure](BUGS.md#bug-018-gui-restart-test-selects-its-own-disappearing-window).
+For the focused preference lifecycle, run `node scripts/test-tauri-gui.mjs --scenario preferences`. The runner compiles a silent Cocoa fixture from `scripts/native-capture-fixture.m` with Xcode Command Line Tools. Its window belongs to a separate process and survives both the saving client and the restoring client. The saving client selects Balanced and checks that an invalid preset is rejected. The restore phase checks the exact saved source ID, audio opt-out and Balanced profile, then the runner closes only its fixture and starts a third client to verify missing-source cleanup without idle rebinding. The default run and `--scenario controls` include these restore/removal phases. The former standalone `--scenario restore` is replaced by `--scenario preferences` so restoration cannot accidentally use an expired fixture. Native removal requires Screen Recording permission; fallback preference restoration is checked separately and native removal stays BLOCKED when only example sources are available. `preference-source.json`, `saved-session.conf`, and per-phase reports preserve the source identity, settings and outcomes. See [BUG-018 closure](BUGS.md#bug-018-gui-restart-test-selects-its-own-disappearing-window).
 
 Run `node scripts/test-tauri-gui.mjs --scenario window-visibility` to check that native QA controls restore a deliberately hidden window without changing the session. The same regression runs in the controls suite. Native lifecycle phases show/focus their own test window and confirm native/document visibility before interacting; see [BUG-022 closure](BUGS.md#bug-022-native-lifecycle-qa-cannot-restore-hidden-windows).
 

@@ -2,8 +2,8 @@
 
 use app_core::{
     CaptureCatalogSnapshot, SessionIntent, SessionMode, SessionSnapshot, SessionStage,
-    SessionTransport, ViewerPlaybackReport, ViewerSignal, ViewerSignalingBatch, ViewerTiming,
-    parse_ice_server_entries,
+    SessionTransport, VideoPreset, ViewerPlaybackReport, ViewerSignal, ViewerSignalingBatch,
+    ViewerTiming, parse_ice_server_entries,
 };
 use serde::Serialize;
 mod desktop_session;
@@ -15,6 +15,7 @@ mod gui_qa;
 #[derive(Serialize)]
 struct ProjectStatus {
     stage: String,
+    video_presets: &'static [VideoPreset],
     gui: &'static str,
     transport: String,
     capture_macos: &'static str,
@@ -36,6 +37,7 @@ struct SessionView {
     ice_servers: String,
     source_label: Option<String>,
     selected_source_id: Option<String>,
+    video_preset: &'static str,
     selected_source_audio: bool,
     capture_backend: String,
     capture_permission_state: String,
@@ -131,6 +133,7 @@ fn project_status(state: tauri::State<'_, DesktopSession>) -> ProjectStatus {
     let snapshot = state.lock().expect("session state poisoned").snapshot();
     ProjectStatus {
         stage: format_session_stage(snapshot.stage).to_string(),
+        video_presets: VideoPreset::ALL,
         gui: "tauri shell wired",
         transport: format_session_transport(snapshot.transport).to_string(),
         capture_macos: "ScreenCaptureKit capture with H264/Opus WebRTC publication and WebView playback",
@@ -287,6 +290,23 @@ fn update_session_config(
         ok: true,
         message: "session configuration updated".to_string(),
         session: map_snapshot(snapshot),
+    }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_video_preset(preset: String, state: tauri::State<'_, DesktopSession>) -> CommandResult {
+    let mut state = state.lock().expect("session state poisoned");
+    match state.set_video_preset(&preset) {
+        Ok(snapshot) => CommandResult {
+            ok: true,
+            message: "Video quality saved for the next native capture.".into(),
+            session: map_snapshot(snapshot),
+        },
+        Err(message) => CommandResult {
+            ok: false,
+            message,
+            session: map_snapshot(state.snapshot()),
+        },
     }
 }
 
@@ -514,6 +534,7 @@ fn main() {
                 viewer_report_playback,
                 start_local_demo,
                 update_session_config,
+                set_video_preset,
                 select_capture_source,
                 publish_debug_capture_samples,
                 start_capture_stream,
@@ -565,6 +586,7 @@ fn map_snapshot(snapshot: SessionSnapshot) -> SessionView {
         ice_servers: snapshot.ice_servers,
         source_label: snapshot.source_label,
         selected_source_id: snapshot.selected_source_id,
+        video_preset: snapshot.video_preset.id(),
         selected_source_audio: snapshot.selected_source_audio,
         capture_backend: snapshot.capture_backend,
         capture_permission_state: snapshot.capture_permission_state,

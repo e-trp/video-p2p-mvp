@@ -1,9 +1,10 @@
 //! Continuously drain capture, encode, and publish independently of GUI refresh.
+use crate::VideoPreset;
 use capture_core::{
     CaptureStreamConfig, CaptureStreamError, CaptureStreamEvent, CaptureStreamResult,
     CaptureStreamRuntime, CaptureStreamStatus,
 };
-use media_codec::{AudioEncoderSettings, H264Encoder, OpusEncoder, VideoEncoderSettings};
+use media_codec::{AudioEncoderSettings, H264Encoder, OpusEncoder};
 use std::{
     collections::VecDeque,
     sync::{
@@ -55,6 +56,7 @@ impl Shared {
 
 pub(crate) struct MediaPipelineRuntime {
     backend: Option<Backend>,
+    preset: VideoPreset,
     publisher: TransportPublisher,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
@@ -63,9 +65,10 @@ pub(crate) struct MediaPipelineRuntime {
 }
 
 impl MediaPipelineRuntime {
-    pub fn new(backend: Backend, publisher: TransportPublisher) -> Self {
+    pub fn new(backend: Backend, publisher: TransportPublisher, preset: VideoPreset) -> Self {
         Self {
             backend: Some(backend),
+            preset,
             publisher,
             shared: Arc::new(Mutex::new(Shared {
                 status: CaptureStreamStatus::Stopped,
@@ -145,6 +148,7 @@ fn process_event(
 fn run_worker(
     mut backend: Backend,
     config: CaptureStreamConfig,
+    preset: VideoPreset,
     publisher: TransportPublisher,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
@@ -163,9 +167,11 @@ fn run_worker(
         let stopped = backend.stop();
         return (backend, stopped);
     }
+    // Only the closed, codec-validated preset list can reach this worker.
+    let new_video_encoder =
+        || H264Encoder::new(preset.encoder_settings()).expect("valid desktop video preset");
     let mut encoders = Encoders {
-        video: H264Encoder::new(VideoEncoderSettings::default())
-            .expect("valid default video settings"),
+        video: new_video_encoder(),
         audio: None,
         connected: false,
         force_keyframe: true,
@@ -175,8 +181,7 @@ fn run_worker(
         let connected = publisher.is_connected();
         if connected != encoders.connected {
             // Each connected epoch starts with an independently decodable video/audio stream.
-            encoders.video = H264Encoder::new(VideoEncoderSettings::default())
-                .expect("valid default video settings");
+            encoders.video = new_video_encoder();
             encoders.audio = None;
             encoders.force_keyframe = true;
             encoders.connected = connected;
@@ -244,6 +249,7 @@ impl CaptureStreamRuntime for MediaPipelineRuntime {
             .backend
             .take()
             .ok_or_else(|| CaptureStreamError::new("capture worker backend is unavailable"))?;
+        let preset = self.preset;
         let (publisher, shared, stop) = (
             self.publisher.clone(),
             self.shared.clone(),
@@ -252,7 +258,7 @@ impl CaptureStreamRuntime for MediaPipelineRuntime {
         self.worker = Some(
             thread::Builder::new()
                 .name("capture-encode-publish".to_string())
-                .spawn(move || run_worker(backend, config, publisher, shared, stop))
+                .spawn(move || run_worker(backend, config, preset, publisher, shared, stop))
                 .map_err(|error| {
                     CaptureStreamError::new(format!("cannot start capture worker: {error}"))
                 })?,
@@ -370,6 +376,7 @@ mod tests {
                 wrong_source: false,
             }),
             session.encoded_publisher().unwrap(),
+            VideoPreset::default(),
         );
         worker.start(config()).unwrap();
         let start = Instant::now();
@@ -401,6 +408,7 @@ mod tests {
                 wrong_source: true,
             }),
             session.encoded_publisher().unwrap(),
+            VideoPreset::default(),
         );
         worker.start(config()).unwrap();
         let start = Instant::now();
@@ -449,6 +457,7 @@ mod tests {
                 stops: stops.clone(),
             }),
             session.encoded_publisher().unwrap(),
+            VideoPreset::default(),
         );
         worker.start(config()).unwrap();
         let start = Instant::now();
@@ -550,6 +559,7 @@ mod tests {
                 next_audio: Instant::now(),
             }),
             host.encoded_publisher().unwrap(),
+            VideoPreset::default(),
         );
         let mut capture = config();
         capture.selection.include_audio = true;

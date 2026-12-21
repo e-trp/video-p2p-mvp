@@ -26,7 +26,7 @@ Window titles are labels; matching uses native IDs. These IDs can change after a
 
 ## Samples And Lifecycle
 
-Video is packed BGRA8; the bridge removes pixel-buffer row padding and ignores non-complete frames. Dimensions preserve source aspect ratio within the configured bounds. The bridge can normalize settings to 1–120 fps and dimensions 1–4096, but the desktop worker uses 30 fps and 1280×720 bounds to fit the current H.264 encoder's 720p/30fps limits. The GUI has no quality/FPS controls yet.
+Video is packed BGRA8; the bridge removes pixel-buffer row padding and ignores non-complete frames. Dimensions preserve source aspect ratio within the configured bounds. The bridge can normalize settings to 1–120 fps and dimensions 1–4096, but the [desktop presets](USER_GUIDE.md#video-quality) stay within the H.264 encoder's 1280×720 and 30 fps limits. The selected frame rate sets ScreenCaptureKit's minimum frame interval.
 
 Audio is configured for 48 kHz stereo on macOS 13+. Both planar and interleaved float32 CoreMedia buffers are normalized to interleaved `AudioBuffer.samples`. The stream excludes the capturing process's audio. Audio filtering is application-level: selecting a window can include sound from other windows of its owning application ([Apple WWDC22](https://developer.apple.com/videos/play/wwdc2022/10155/)). The [BUG-014 closure](BUGS.md#bug-014-concurrent-audio-fixture-does-not-establish-source-isolation) checks window/application isolation on the recorded macOS build; other applications, routing and protected content still need manual testing. No microphone capture is performed.
 

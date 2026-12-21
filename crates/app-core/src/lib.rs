@@ -8,7 +8,9 @@ pub mod protocol;
 pub mod session;
 pub mod session_flow;
 pub mod signaling;
+mod video_preset;
 mod viewer;
+pub use video_preset::VideoPreset;
 pub use viewer::{ViewerPlaybackReport, ViewerSignal, ViewerSignalingBatch, ViewerTiming};
 
 pub use app::{AppCommand, CliError, parse_cli_args, print_help};

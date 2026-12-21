@@ -64,7 +64,20 @@ Auto Refresh preserves the source menu during selection. If a selected source ha
 
 Changing **Available Source** or **Include Audio** applies selection immediately and stops active capture. Click **Start Native Capture** for the new selection. **Stop Capture** leaves the peer session available. **Poll Capture** updates diagnostics; it does not drive the media worker.
 
-Capture defaults are 30 fps and at most 1280x720. H.264 defaults to 2 Mbit/s and stereo Opus to 64 kbit/s. The UI has no quality/FPS/audio-routing settings yet. Audio availability/application filtering need real testing; microphone capture is not implemented. See [macOS capture](MACOS_CAPTURE.md).
+Stereo Opus defaults to 64 kbit/s. Audio routing and microphone capture are unavailable. Audio availability and application filtering need real testing. See [macOS capture](MACOS_CAPTURE.md).
+
+### Video Quality
+
+Before starting native capture on the host, choose **Video Quality** under **Capture Source**. The app saves the choice immediately. To switch during a session, click **Stop Capture**, choose a preset and click **Start Native Capture**. The source and **Include Audio** stay selected.
+
+| Preset | Maximum dimensions | Maximum fps | H.264 target |
+| --- | --- | ---: | ---: |
+| Economy | 640×360 | 15 | 0.5 Mbit/s |
+| Balanced | 960×540 | 24 | 1.2 Mbit/s |
+| Standard (default) | 1280×720 | 30 | 2 Mbit/s |
+| High | 1280×720 | 30 | 4 Mbit/s |
+
+Capture preserves the source aspect ratio. A static window may produce fewer frames. Actual bitrate varies with content. High gives the encoder more bandwidth for detail at the same resolution as Standard. The setting affects outgoing native video only.
 
 ## Reading Diagnostics
 

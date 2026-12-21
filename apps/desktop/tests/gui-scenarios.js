@@ -554,6 +554,10 @@
     } else if (config.scenario === "preferences") {
       await check("Save preferences with a source owned by the runner", async () => {
         await selectPreferenceSource();
+        await change("video-preset", "balanced");
+        const rejected = await invoke("set_video_preset", { preset: "invalid" });
+        assert(!rejected.ok && rejected.session.video_preset === "balanced", "Invalid video quality changed the profile");
+        assert(el("video-preset-info").textContent.includes("960×540 at 24 fps"), "Wrong capture limits");
         await change("refresh-interval", "15");
         await change("auto-refresh-enabled", false);
         form("tauri-gui-saved", config.signaling_addr, "stun:127.0.0.1:3478");
@@ -566,6 +570,7 @@
         const state = await snapshot();
         assert(el("room").value === "tauri-gui-saved" && el("signaling").value === config.signaling_addr, "Session settings not restored");
         assert(state.ice_server_count === 1 && !state.ui_auto_refresh_enabled && state.ui_refresh_interval_secs === 15, "ICE/refresh preferences not restored");
+        assert(state.video_preset === "balanced" && el("video-preset").value === "balanced", "Video quality not restored");
         assert(config.expected_source_id, "Missing exact saved source ID from the preceding process");
         if (config.scenario === "restore") {
           assert(state.selected_source_id === config.expected_source_id && !state.selected_source_audio,
@@ -609,6 +614,7 @@
           return (await snapshot()).capture_runtime_status === "running";
         }, "native capture running");
         const state = await snapshot();
+        assert(el("video-preset").disabled, "Video quality must be locked during capture");
         assert(state.selected_source_id === config.native_source_id && state.selected_source_audio === config.native_audio,
           "Host did not preserve fixture selection");
         return state;

@@ -11,6 +11,7 @@ let refreshTimerId = null;
 let refreshInFlight = null;
 let actionInFlight = false;
 let lastSession = null;
+let videoPresets = [];
 let displayedCaptureCatalog = null;
 let pendingCaptureCatalog = null;
 let sourceOptionsHtml = null;
@@ -138,6 +139,7 @@ function setActionBusy(isBusy, message = null) {
   });
   document.getElementById("source-picker").disabled = isBusy || !displayedCaptureCatalog?.sources.length;
   if (isBusy) {
+    document.getElementById("video-preset").disabled = true;
     document.getElementById("source-audio").disabled = true;
   } else if (displayedCaptureCatalog) {
     syncCaptureAudioState(displayedCaptureCatalog);
@@ -186,6 +188,15 @@ function syncSessionFieldValue(id, value, force = false) {
 }
 
 function setStatus(status) {
+  if (!videoPresets.length && status.video_presets?.length) {
+    videoPresets = status.video_presets;
+    const picker = document.getElementById("video-preset");
+    for (const { id, max_height, bitrate_bps } of videoPresets) {
+      const name = id[0].toUpperCase() + id.slice(1);
+      picker.add(new Option(`${name} · ${max_height}p · ${bitrate_bps / 1_000_000} Mbps`, id));
+    }
+    if (lastSession) syncVideoQuality(lastSession);
+  }
   const container = document.getElementById("status");
   if (!container) {
     return;
@@ -279,7 +290,21 @@ function isRuntimeActive(status) {
   return status === "starting" || status === "running";
 }
 
+function syncVideoQuality(session) {
+  const preset = videoPresets.find(({ id }) => id === session.video_preset);
+  if (!preset) return;
+  const picker = document.getElementById("video-preset");
+  const active = isRuntimeActive(session.capture_runtime_status);
+  picker.disabled = actionInFlight || active;
+  if (picker.value !== preset.id) picker.value = preset.id;
+  const limits = `Up to ${preset.max_width}×${preset.max_height} at ${preset.fps} fps. H.264 target ${formatMetricBitrate(preset.bitrate_bps)}.`;
+  const info = document.getElementById("video-preset-info");
+  const text = active ? `${limits} Stop native capture to change quality.` : limits;
+  if (info.textContent !== text) info.textContent = text;
+}
+
 function syncCaptureRuntimeControls(session) {
+  syncVideoQuality(session);
   const startButton = document.getElementById("start-capture-btn");
   const pollButton = document.getElementById("poll-capture-btn");
   const stopButton = document.getElementById("stop-capture-btn");
@@ -1052,6 +1077,10 @@ async function load() {
   });
   document.getElementById("flow-refresh-btn").addEventListener("click", refresh);
 
+  document.getElementById("video-preset").addEventListener("change", (event) => {
+    const preset = event.target.value;
+    void runUserAction("Saving video quality...", () => runCommand("set_video_preset", { preset }));
+  });
   document.getElementById("source-picker").addEventListener("blur", () => {
     syncCapturePicker();
   });

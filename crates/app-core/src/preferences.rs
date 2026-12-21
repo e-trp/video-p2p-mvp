@@ -1,3 +1,4 @@
+use crate::VideoPreset;
 use crate::ice_servers::{IceServerEntry, format_ice_server_entries, parse_ice_server_entries};
 use capture_core::CaptureSelection;
 use std::fs;
@@ -31,6 +32,7 @@ pub struct PersistedSessionConfig {
     pub source_label: Option<String>,
     pub capture_selection: Option<CaptureSelection>,
     pub ice_servers: Vec<IceServerEntry>,
+    pub video_preset: VideoPreset,
     pub ui_preferences: UiPreferences,
 }
 
@@ -119,6 +121,7 @@ fn default_config_file_path() -> Option<PathBuf> {
 
 fn format_preferences(config: &PersistedSessionConfig) -> String {
     let mut lines = vec![HEADER.to_string()];
+    lines.push(format!("video_preset={}", config.video_preset.id()));
     push_optional_line(&mut lines, "room", config.room.as_deref());
     push_optional_line(
         &mut lines,
@@ -190,6 +193,10 @@ fn parse_preferences(content: &str) -> Result<PersistedSessionConfig, String> {
         };
         let value = unescape_value(value);
         match key {
+            // A newer build may have saved an unknown ID. Keep the other preferences.
+            "video_preset" => {
+                config.video_preset = VideoPreset::from_id(&value).unwrap_or_default()
+            }
             "room" => config.room = Some(value),
             "signaling_addr" => config.signaling_addr = Some(value),
             "source_label" => config.source_label = Some(value),
@@ -264,6 +271,16 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
+    fn legacy_and_unknown_profiles_preserve_other_preferences() {
+        for extra in ["", "video_preset=unknown", "video_preset="] {
+            let config =
+                parse_preferences(&format!("{}\nroom=demo\n{extra}", super::HEADER)).unwrap();
+            assert_eq!(config.room.as_deref(), Some("demo"));
+            assert_eq!(config.video_preset.id(), "standard");
+        }
+    }
+
+    #[test]
     fn preferences_roundtrip_preserves_special_characters() {
         let config = PersistedSessionConfig {
             room: Some("demo=room".to_string()),
@@ -285,6 +302,7 @@ mod tests {
                 source_id: "window%201".to_string(),
                 include_audio: true,
             }),
+            video_preset: crate::VideoPreset::from_id("balanced").unwrap(),
             ui_preferences: UiPreferences {
                 auto_refresh_enabled: false,
                 refresh_interval_secs: 10,
@@ -313,6 +331,7 @@ mod tests {
                 source_id: "window-1".to_string(),
                 include_audio: false,
             }),
+            video_preset: crate::VideoPreset::from_id("balanced").unwrap(),
             ui_preferences: UiPreferences {
                 auto_refresh_enabled: true,
                 refresh_interval_secs: 5,

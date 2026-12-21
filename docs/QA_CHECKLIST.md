@@ -155,8 +155,14 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 - [ ] Stop a prepared role; recovery says stopped and reconnect is available/recommended.
 - [ ] Reconnect with active or edited room/signaling/ICE settings; verify the role is rebuilt.
 - [ ] Stop signaling and refresh; show signaling unavailability and appropriate guidance.
-- [ ] Save non-default room/signaling/ICE/source/audio/Auto Refresh settings; restart and verify restoration from `session.conf`.
+- [ ] Save non-default room/signaling/ICE/source/audio/Video Quality/Auto Refresh settings; restart and verify restoration from `session.conf`.
 - [ ] Verify Reset reloads preferences rather than deleting them. Test fresh defaults using an isolated config directory.
+
+### Video Quality — Manual
+
+- [ ] Start with fresh preferences and verify Standard. With a moving macOS source and connected viewer, confirm that **Video Quality** locks during startup and capture.
+- [ ] Use **Stop Capture** between [profiles](USER_GUIDE.md#video-quality). Keep source, audio and peer unchanged. Restart capture and verify moving decoded video each time, including after switching back to Standard.
+- [ ] Record source and decoded dimensions, frame rate and video bitrate over a stable interval for each profile. Compare with the capture bounds and H.264 targets, allowing for source aspect ratio, even-pixel padding and content-dependent bitrate. Confirm the selected profile survives a restart.
 
 ## Linux — Manual
 

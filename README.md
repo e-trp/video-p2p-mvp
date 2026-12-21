@@ -11,7 +11,7 @@ The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playb
 - Desktop negotiation and continuous H.264/Opus publication work with Auto Refresh off.
 - Desktop viewer video/audio playback, muted startup, explicit sound controls, and lifecycle cleanup.
 - RTCP PLI/FIR keyframe recovery with coalescing, a 500 ms cooldown, and host counters.
-- Source selection, stop/reset/reconnect, session diagnostics, and local preferences.
+- Source selection, saved [video quality presets](docs/USER_GUIDE.md#video-quality), stop/reset/reconnect, session diagnostics, and local preferences.
 - Optional absolute source timestamps in negotiated RTP metadata.
 - Receive-only RTCP clock exchange; browser capture-estimate accuracy remains unverified.
 - Sender clock calibration over the control channel, with RTT and estimated mapping uncertainty.
