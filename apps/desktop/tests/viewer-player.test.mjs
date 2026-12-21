@@ -206,6 +206,133 @@ test("ICE is buffered until SDP is applied and local answer is sent before local
   assert.deepEqual(sent, ["answer", "ice"]);
 });
 
+async function gatheringViewer(t, iceServers = []) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const peers = [];
+  const sent = [];
+  const statuses = [];
+  const signals = [
+    { kind: "ice", candidate: "early" },
+    { kind: "offer", sdp: "original" },
+    { kind: "ice", candidate: "late" },
+  ];
+  const player = new ViewerPlayer({
+    video: new Video(), streamFactory: () => new Stream(), onStatus: (status) => statuses.push(status),
+    peerFactory: () => {
+      const peer = new Peer();
+      const id = peers.push(peer);
+      peer.connectionState = "connecting";
+      peer.iceGatheringState = "gathering";
+      peer.addIceCandidate = async ({ candidate }) => peer.operations.push(candidate);
+      peer.setLocalDescription = async () => {
+        peer.localDescription = { sdp: "answer-" + id };
+        peer.emitIce = peer.onicecandidate;
+        peer.emitIce({ candidate: { toJSON: () => ({ candidate: "local-" + id }) } });
+      };
+      return peer;
+    },
+    invoke: async (command, args) => {
+      if (command === "viewer_poll_signals") return { ...batch(1, signals.splice(0)), ice_servers: iceServers };
+      if (command === "viewer_send_signal") sent.push(args.signal.sdp ?? args.signal.candidate);
+    },
+  });
+  t.after(() => player.stop());
+  player.sync(session(1));
+  await new Promise((resolve) => setImmediate(resolve));
+  return { player, peers, sent, statuses };
+}
+
+test("stalled initial gathering replaces the peer once and publishes only the replacement answer and ICE", async (t) => {
+  const { player, peers, sent, statuses } = await gatheringViewer(t);
+  const first = peers[0];
+  const track = { id: "first", kind: "video", stop() { this.stopped = true; } };
+  first.ontrack({ track });
+  t.mock.timers.tick(2999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, []);
+  assert.equal(first.closed, false);
+  t.mock.timers.tick(1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(first.closed, true);
+  assert.equal(track.stopped, true);
+  assert.equal(player.video.srcObject, null);
+  assert.match(statuses.at(-1).error, /Local Network/);
+  peers[1].iceGatheringState = "complete";
+  peers[1].onicegatheringstatechange();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(statuses.at(-1).error, null);
+  assert.equal(peers[1].remoteDescription.sdp, "original");
+  assert.deepEqual(peers[1].operations, ["offer", "early", "answer", "late"]);
+  first.emitIce({ candidate: { toJSON: () => ({ candidate: "stale" }) } });
+  t.mock.timers.tick(5000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(peers.length, 2);
+  assert.deepEqual(sent, ["answer-2", "local-2"]);
+});
+
+test("addresses available after 18 seconds still produce one answer without rejoining", async (t) => {
+  const { peers, sent } = await gatheringViewer(t);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    t.mock.timers.tick(3000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(sent, []);
+  const ready = peers.at(-1);
+  ready.iceGatheringState = "complete";
+  ready.onicegatheringstatechange();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ["answer-7", "local-7"]);
+  assert.deepEqual(ready.operations, ["offer", "early", "answer", "late"]);
+});
+
+test("persistent gathering stalls fall back to trickle ICE within the initial connection budget", async (t) => {
+  const { peers, sent } = await gatheringViewer(t);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    assert.deepEqual(sent, []);
+    t.mock.timers.tick(3000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(peers[attempt].closed, true);
+  }
+  t.mock.timers.tick(10000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(peers.length, 11);
+  assert.equal(peers.at(-1).closed, false);
+  assert.deepEqual(sent, ["answer-11", "local-11"]);
+});
+
+test("a second local candidate releases the answer even before gathering completes", async (t) => {
+  const { peers, sent } = await gatheringViewer(t);
+  peers[0].emitIce({ candidate: { toJSON: () => ({ candidate: "another" }) } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ["answer-1", "local-1", "another"]);
+  assert.equal(peers.length, 1);
+});
+
+test("completed gathering with one candidate proceeds immediately on the same peer", async (t) => {
+  const { peers, sent } = await gatheringViewer(t);
+  peers[0].iceGatheringState = "complete";
+  peers[0].onicegatheringstatechange();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ["answer-1", "local-1"]);
+  assert.equal(peers[0].onicegatheringstatechange, null);
+});
+
+test("configured ICE servers retain immediate trickle signaling", async (t) => {
+  const { sent } = await gatheringViewer(t, [{ urls: ["stun:example.invalid"] }]);
+  assert.deepEqual(sent, ["answer-1", "local-1"]);
+});
+
+test("Stop during initial gathering cancels recovery and sends nothing", async (t) => {
+  const { player, peers, sent } = await gatheringViewer(t);
+  player.stop();
+  t.mock.timers.tick(5000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(peers.length, 1);
+  assert.equal(peers[0].closed, true);
+  assert.equal(peers[0].onicegatheringstatechange, null);
+  assert.deepEqual(sent, []);
+});
+
 test("a delayed poll from an old generation cannot create a peer or send signals", async (t) => {
   let resolveOld;
   const oldPoll = new Promise((resolve) => { resolveOld = resolve; });

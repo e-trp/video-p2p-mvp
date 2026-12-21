@@ -13,6 +13,7 @@ import { probeEnvironmentSnapshot, probeErrorDetails, probeProcessSnapshot, save
 if (process.platform !== "darwin") throw new Error("The synthetic VideoToolbox host requires macOS");
 const root = resolve(import.meta.dirname, "..");
 const chromeMode = process.argv.includes("--chrome") || process.env.VIEWER_TEST_BROWSER === "chrome";
+const stalledGathering = process.argv.includes("--stalled-gathering");
 const recoveryMode = process.argv.includes("--keyframe-recovery");
 const signalingDisconnectMode = process.argv.includes("--signaling-disconnect");
 const clockSyncMode = process.argv.includes("--clock-sync");
@@ -82,8 +83,23 @@ async function invoke(command, args = {}) {
   const value = await response.json(); if (value.error) throw new Error(value.error); return value.result;
 }
 let answerShape = null;
+const peers = [];
+const initialCandidates = [];
+const retiredTracks = [];
 const player = new ViewerPlayer({ video, invoke, peerFactory: (config) => {
   const peer = new RTCPeerConnection(config);
+  const index = peers.push(peer) - 1;
+  if (${stalledGathering} && index < 2) {
+    // Reproduce the first-launch WebKit observation at the player boundary.
+    // The replacement peer must gather, negotiate and decode without overrides.
+    Object.defineProperty(peer, "iceGatheringState", { value: "gathering" });
+    initialCandidates[index] = 0;
+    peer.addEventListener("track", (event) => retiredTracks.push(event.track));
+    peer.addEventListener("icecandidate", (event) => {
+      if (!event.candidate || initialCandidates[index] === 1) event.stopImmediatePropagation();
+      else initialCandidates[index]++;
+    });
+  }
   const setLocal = peer.setLocalDescription.bind(peer);
   peer.setLocalDescription = async (description) => {
     answerShape = description.sdp.split("\\r\\n").filter((line) => /^(m=|a=group:|a=rtcp|a=rtpmap|a=fmtp)/.test(line));
@@ -121,7 +137,8 @@ try {
   let source; let amplitude = 0;
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
-    if (player.context?.stream?.getAudioTracks().length && !source) {
+    if (player.context?.stream?.getAudioTracks().length && source?.mediaStream !== player.context.stream) {
+      source?.disconnect();
       source = audio.createMediaStreamSource(player.context.stream); source.connect(analyser);
     }
     const pcm = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(pcm);
@@ -237,6 +254,11 @@ try {
   const backend = await invoke("snapshot");
   const host = await invoke("host_snapshot");
   const result = { width: video.videoWidth, height: video.videoHeight, amplitude, pixel, backend, host, state: player.context?.state, signalingLoss, receiverTiming };
+  if (${stalledGathering}) {
+    result.gathering = { peers: peers.length, initialCandidates,
+      retired: peers.slice(0, -1).map((peer) => peer.signalingState),
+      tracksReleased: retiredTracks.every((track) => track.readyState === "ended") };
+  }
   const tracks = player.context.stream.getTracks();
   const peer = player.context.peer;
   await invoke("stop");
@@ -362,6 +384,11 @@ try {
   assert.ok(result.backend.audio_samples > 0);
   assert.equal(result.backend.connection, "connected");
   assert.equal(result.stopped, true, JSON.stringify(result.cleanup));
+  if (stalledGathering) {
+    assert.deepEqual(result.gathering, { peers: 3, initialCandidates: [1, 1],
+      retired: ["closed", "closed"], tracksReleased: true });
+    console.log("Recovered from two stalled ICE gathers and released both retired peers.");
+  }
   if (recoveryMode) {
     assert.ok(result.host?.initial_keyframe_dropped, "the probe did not drop its initial keyframe");
     assert.ok(result.host.received_requests > 0, "the browser did not request a keyframe through RTCP");
@@ -381,7 +408,7 @@ try {
   console.log(`${chromeMode ? "Chrome" : "WKWebView"} playback passed: ${result.width}x${result.height}, ${result.backend.video_frames} decoded frames, ${result.backend.audio_samples} audio samples; stop released media.${clockSyncMode ? " Receive-only RTCP clock exchange and frame-estimate availability verified." : ""}${recoveryMode ? " Browser RTCP keyframe recovery verified." : ""}${signalingDisconnectMode ? " Signaling EOF detected while video/audio continued on the same peer." : ""}`);
 } catch (error) {
   playbackError = error;
-  console.error(JSON.stringify({ browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, clockSyncMode, browserStartupDelayMs,
+  console.error(JSON.stringify({ browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, clockSyncMode, stalledGathering, browserStartupDelayMs,
     hostExitCode: host?.exitCode ?? null, hostSignal: host?.signalCode ?? null, result, logs }, null, 2));
 } finally {
   const cleanupErrors = [];
@@ -403,7 +430,7 @@ try {
   }
   if (playbackError || cleanupErrors.length) {
     const report = {
-      browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, clockSyncMode, browserStartupDelayMs,
+      browser: chromeMode ? "Chrome" : "WKWebView", recoveryMode, signalingDisconnectMode, clockSyncMode, stalledGathering, browserStartupDelayMs,
       initialEnvironment, failureEnvironment: probeEnvironmentSnapshot(),
       children: children.map((child) => ({
         pid: child.pid ?? null, executable: child.spawnfile, exitCode: child.exitCode, signalCode: child.signalCode,

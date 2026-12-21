@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 use tauri::{Manager, State, WebviewWindow, plugin::TauriPlugin, webview::PageLoadEvent};
@@ -176,7 +176,7 @@ pub(crate) fn gui_qa_configuration(state: State<'_, QaState>) -> Configuration {
 pub(crate) fn gui_qa_hold_session(app: tauri::AppHandle, state: State<'_, QaState>) {
     let held = Arc::clone(&state.session_held);
     tauri::async_runtime::spawn_blocking(move || {
-        let session = app.state::<Mutex<app_core::SessionManager>>();
+        let session = app.state::<crate::DesktopSession>();
         let _guard = session.lock().expect("QA session state poisoned");
         held.store(true, Ordering::SeqCst);
         // Deliberate, bounded contention lets the WebView verify that native window

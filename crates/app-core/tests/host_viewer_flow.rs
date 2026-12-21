@@ -185,6 +185,68 @@ fn host_and_viewer_negotiate_over_real_tcp_signaling() {
 }
 
 #[test]
+fn host_signaling_connects_and_reconnects_without_diagnostic_refresh() {
+    with_isolated_preferences("independent-host", || {
+        let Some(server) = TestTcpSignalingServer::start() else {
+            return;
+        };
+        let mut host = SessionManager::new();
+        let mut viewer = SessionManager::new();
+        let mut intent = SessionIntent {
+            room: "independent-host".into(),
+            signaling_addr: server.addr().into(),
+            source_label: None,
+            ice_servers: Vec::new(),
+        };
+        assert!(!host.poll_host_signaling());
+        host.update_ui_preferences(Some(false), Some(15)).unwrap();
+        for attempt in 0..2 {
+            let prepared = if attempt == 0 {
+                host.start_host(intent.clone())
+            } else {
+                // Do not race asynchronous deregistration of the first room.
+                intent.room = "replacement-host".into();
+                host.update_config(Some(intent.room.clone()), None, None, None);
+                host.reconnect().unwrap()
+            };
+            assert!(prepared.local_offer_ready && !prepared.ui_auto_refresh_enabled);
+            viewer.start_viewer(intent.clone());
+            assert!(!viewer.poll_host_signaling());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                assert!(host.poll_host_signaling());
+                let remote = viewer.refresh();
+                let local = host.snapshot();
+                if local.stage == SessionStage::LiveWebRtc
+                    && remote.stage == SessionStage::LiveWebRtc
+                    && local.local_data_channel_ready
+                    && remote.local_data_channel_ready
+                {
+                    assert!(local.remote_answer_ready && remote.remote_description_ready);
+                    assert!(local.remote_candidate_count > 0 && remote.remote_candidate_count > 0);
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "host {} viewer {}",
+                    local.transport_state,
+                    remote.transport_state
+                );
+                thread::sleep(Duration::from_millis(20));
+            }
+            host.stop();
+            viewer.stop();
+            assert!(!host.poll_host_signaling());
+            assert_eq!(host.snapshot().stage, SessionStage::Stopped);
+        }
+        host.reset();
+        assert!(!host.poll_host_signaling());
+        host.start_local_demo();
+        assert!(!host.poll_host_signaling());
+    });
+}
+
+#[test]
 fn late_viewer_join_replays_offer_over_real_tcp_signaling() {
     assert_late_viewer_offer_replay(false);
 }

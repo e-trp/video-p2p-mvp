@@ -8,7 +8,7 @@ Follow the linked build and environment instructions before running a scenario f
 
 | Question | Procedure | Required observation |
 | --- | --- | --- |
-| Can the browser play and recover synthetic media? | [WKWebView and Chrome probes](VIEWER_PLAYBACK.md#verification), normal and `--keyframe-recovery` | Decoded pixels, nonzero PCM, recovery after initial keyframe loss in recovery mode, successful cleanup |
+| Can the browser play and recover synthetic media? | [WKWebView and Chrome probes](VIEWER_PLAYBACK.md#verification), normal, `--keyframe-recovery` and `--stalled-gathering` | Decoded pixels, nonzero PCM, recovery after initial keyframe loss in recovery mode, successful cleanup |
 | Do Tauri controls keep their state? | [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner), `--scenario controls`, `source-picker`, `preferences` and `window-visibility` | Correct source ID, saved preferences, errors visible, hidden window restored without replacing the session |
 | Does real macOS capture reach the viewer? | [Native desktop runner](GUI_TAURI.md#native-desktop-playback-qa), default and `--source-lifecycle` | Moving pixels and PCM with audio enabled, no audio packets on opt-out, source switch and return on the same viewer, clean Stop |
 | Is the selected application's audio isolated? | [Concurrent audio fixtures](MACOS_CAPTURE.md#verification) | Silent source delivers silent buffers while the other plays a tone |
@@ -109,12 +109,12 @@ See the [capture guide](MACOS_CAPTURE.md) for source types and the CLI probe.
 1. Record the executable path, bundle identifier, signature, launch method and Screen Recording state for each client. Use a test application and a source you can safely share. A copied or rebuilt executable may require its own grant.
 2. With access missing, check the catalog and try **Prepare Host** followed by **Start Native Capture**. Stop and try **Start Host Prototype**. Both paths should report the permission problem and leave capture inactive. Record explicit denial separately from an unrequested permission. The [controls scenario](GUI_TAURI.md#real-tauri-gui-regression-runner) requires a fallback catalog for its blocked-capture check.
 3. After the user grants access, relaunch if required, refresh the catalog and select the intended native source. Expect the host to report granted access and running capture. Repeat denial, grant and retry for the [CLI probe](MACOS_CAPTURE.md#verification) under its own permission context.
-4. For [BUG-023](BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation), launch both clients through LaunchServices. After building the [QA bundle](GUI_TAURI.md#real-tauri-gui-regression-runner), run `open -n apps/desktop/src-tauri/target/release/bundle/macos/VideoP2P.app` twice from the repository root. Check that two separate processes start. Run the window check below on the first attempt after grant. Record both peers' states before closing either one. Compare with direct executable launches of the same build. Keep each attempt separate. For a controlled fixture and retained diagnostics, run the [three client launch modes](GUI_TAURI.md#launchservices-client-comparison). Only `--launch-services` with both clients exercises the original launch context. Record a missing host grant as BLOCKED before negotiation.
+4. For [BUG-023](BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation), launch both clients through LaunchServices. After building the [QA bundle](GUI_TAURI.md#real-tauri-gui-regression-runner), run `open -n apps/desktop/src-tauri/target/release/bundle/macos/VideoP2P.app` twice from the repository root. Check that two separate processes start. Run the window check below on the first attempt after grant. Record both peers' states before closing either one. Compare with direct executable launches of the same build. Keep each attempt separate. For a controlled fixture and retained diagnostics, run the [three client launch modes](GUI_TAURI.md#launchservices-client-comparison). Only `--launch-services` with both clients exercises the original launch context. Record a missing host grant as BLOCKED before negotiation. Record any Local Network prompt and its timing separately. Verify that a stalled first gather recovers without a second Join, and that Stop during a wait leaves no replacement peer.
 
 ### macOS Window Playback
 
-1. Follow the [desktop session steps](USER_GUIDE.md#start-a-real-desktop-session) with a dedicated TextEdit window. If two clients are already open, use them as host and viewer. Verify the selected window ID. Type a unique line and confirm it appears in the viewer.
-2. After connection, turn off host Auto Refresh. Change the line and confirm the viewer displays the new content.
+1. Follow the [desktop session steps](USER_GUIDE.md#start-a-real-desktop-session) with a dedicated TextEdit window. If two clients are already open, use them as host and viewer. Verify the selected window ID. Before joining, disable host Auto Refresh and leave the host in the background. Join from the viewer without clicking Refresh on the host.
+2. Type a unique line and confirm it appears in the viewer. Change the line and confirm the viewer displays the new content.
 3. Click **Stop Capture**, change the text again and check that the viewer receives no update. Click **Start Native Capture** and confirm the latest text appears without rejoining.
 4. Click **Stop** on the viewer and refresh twice. The player should stay closed. Stop the host and verify capture ends. A muted viewer leaves audible output untested.
 
@@ -124,7 +124,7 @@ See the [capture guide](MACOS_CAPTURE.md) for source types and the CLI probe.
 - [ ] Change source content; confirm capture is running and raw video summaries arrive.
 - [ ] Play audio with Include Audio on (macOS 13+); confirm buffers and selected-source audio behavior.
 - [ ] On a fresh host without a connected peer, confirm encoded publication counts remain zero. With a connected viewer, encoded/received/decoded counters increase.
-- [ ] After negotiation, disable host Auto Refresh; media continues. Raw diagnostic counts depend on refresh cadence.
+- [ ] With host Auto Refresh disabled before joining, verify initial playback and continued media after reconnecting both peers and restarting host capture. Raw diagnostic counts depend on refresh cadence.
 - [ ] Stop capture; encoded counters stop. Restart and verify new media/keyframe delivery.
 - [ ] Disable audio and restart; encoded audio counters stop increasing while video continues. Check the viewer's actual audio behavior separately.
 - [ ] Stop/reset/replace/close the host during startup and running capture; macOS recording indicators disappear and old publication stops.

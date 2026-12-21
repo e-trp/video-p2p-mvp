@@ -46,7 +46,7 @@ Estimated uncertainty is half the application RTT plus 1 ms timestamp-resolution
 
 ## Continuous Publication
 
-`app-core` wraps the selected platform runtime in a capture/encode/publish worker. The worker starts capture asynchronously relative to the GUI, drains native events roughly every 5 ms, validates the selected source and audio opt-in, and encodes only while the peer is connected. Native queues retain the newest video frame and at most 32 audio buffers. GUI diagnostics retain only the latest raw frame/buffer; changing desktop refresh cadence does not pace media publication after negotiation.
+`app-core` wraps the selected platform runtime in a capture/encode/publish worker. The worker starts capture asynchronously relative to the GUI, drains native events roughly every 5 ms, validates the selected source and audio opt-in, and encodes only while the peer is connected. Native queues retain the newest video frame and at most 32 audio buffers. GUI diagnostics retain only the latest raw frame/buffer; desktop refresh cadence controls neither negotiation nor media publication.
 
 `transport-webrtc` registers H.264 Constrained Baseline Level 3.1 at 90 kHz with packetization mode 1 and Opus at 48 kHz/stereo. `TransportPublisher` accepts encoded access units/packets and writes them to the matching tracks with a 200 ms timeout. Raw native buffers are never used as codec output. The explicit debug burst remains a non-playable packetization test; it does not increment encoded counters.
 

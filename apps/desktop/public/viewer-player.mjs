@@ -1,6 +1,12 @@
 // A receive-only WebRTC peer: the WebView owns jitter buffering, decoding and A/V output.
 import { SenderClock } from "./sender-clock.mjs";
 
+// A first WebKit launch can stall gathering with one unusable mDNS candidate.
+// Registration may wait for a Local Network prompt. Allow up to 30 seconds
+// of stalled gathering before using ordinary trickle ICE on the last peer.
+const LOCAL_GATHER_MS = 3000;
+const MAX_GATHER_REPLACEMENTS = 10;
+
 export class ViewerPlayer {
   constructor({ video, invoke, onStatus = () => {}, peerFactory, streamFactory, pollMs = 100, statsMs = 1000 }) {
     this.video = video;
@@ -32,7 +38,7 @@ export class ViewerPlayer {
       generation: session.viewer_generation, closed: false, peer: null, stream: null, attachedStream: null,
       pendingIce: [], localIce: [], answerSent: false, outgoing: Promise.resolve(),
       state: "waiting", error: null, lastStats: 0, report: null, dataReady: false,
-      timer: null, wake: null,
+      timer: null, wake: null, finishGathering: null, retryingGather: false,
       timingHistory: new Map(),
       frameObserver: null,
       senderClock: new SenderClock(), controlChannel: null,
@@ -91,10 +97,16 @@ export class ViewerPlayer {
 
   closeContext(context) {
     context.closed = true;
-    this.stopFrameObservation(context);
-    this.closeControlChannel(context);
+    context.finishGathering?.();
+    this.releasePeer(context);
     if (context.timer !== null) clearTimeout(context.timer);
     context.wake?.();
+    context.pendingIce.length = 0;
+  }
+
+  releasePeer(context) {
+    this.stopFrameObservation(context);
+    this.closeControlChannel(context);
     if (context.peer) {
       context.peer.ontrack = null;
       context.peer.onicecandidate = null;
@@ -107,7 +119,7 @@ export class ViewerPlayer {
       this.video.pause();
       this.video.srcObject = null;
     }
-    context.pendingIce.length = 0;
+    context.attachedStream = null;
     context.localIce.length = 0;
     context.timingHistory.clear();
   }
@@ -144,8 +156,10 @@ export class ViewerPlayer {
       error.unsupported = true;
       throw error;
     }
+    const peer = context.peer;
+    const ownsPeer = () => this.current(context) && context.peer === peer;
     context.peer.ontrack = (event) => {
-      if (!this.current(context)) return;
+      if (!ownsPeer()) return;
       const tracks = context.stream.getTracks();
       if (tracks.some((track) => track.id === event.track.id)) return;
       // WebKitGTK does not discover tracks added to an already attached empty stream.
@@ -157,7 +171,7 @@ export class ViewerPlayer {
       // Coalesce tracks dispatched together while applying an offer. A replaced
       // stream's pending play promise must not overwrite the latest playback state.
       queueMicrotask(() => {
-        if (!this.current(context) || context.stream !== stream) return;
+        if (!ownsPeer() || context.stream !== stream) return;
         context.attachedStream = stream;
         this.video.srcObject = stream;
         this.observeFrames(context);
@@ -166,25 +180,26 @@ export class ViewerPlayer {
       });
     };
     context.peer.onicecandidate = (event) => {
-      if (!event.candidate || !this.current(context)) return;
+      if (!event.candidate || !ownsPeer()) return;
       const candidate = event.candidate.toJSON();
       const signal = { kind: "ice", candidate: candidate.candidate, sdp_mid: candidate.sdpMid ?? null, sdp_mline_index: candidate.sdpMLineIndex ?? null };
       if (!context.answerSent) {
         if (context.localIce.length >= 128) { void this.fail(context, new Error("Too many pending local ICE candidates")); return; }
         context.localIce.push(signal);
+        if (context.localIce.length > 1) context.finishGathering?.();
       } else {
         void this.send(context, signal).catch((error) => this.fail(context, error));
       }
     };
     context.peer.ondatachannel = (event) => {
-      if (!this.current(context) || event.channel.label !== "bootstrap-control" || context.controlChannel) {
+      if (!ownsPeer() || event.channel.label !== "bootstrap-control" || context.controlChannel) {
         event.channel.close();
         return;
       }
       const channel = event.channel;
       context.controlChannel = channel;
       channel.binaryType = "arraybuffer";
-      const current = () => this.current(context) && context.controlChannel === channel;
+      const current = () => ownsPeer() && context.controlChannel === channel;
       channel.onopen = () => { if (current()) context.dataReady = true; };
       context.dataReady = channel.readyState === "open";
       channel.onmessage = (event) => {
@@ -193,7 +208,7 @@ export class ViewerPlayer {
       channel.onclose = channel.onerror = () => { if (current()) this.closeControlChannel(context); };
     };
     context.peer.onconnectionstatechange = () => {
-      if (!this.current(context)) return;
+      if (!ownsPeer()) return;
       if (context.peer.connectionState === "connected") this.observeFrames(context);
       else {
         this.stopFrameObservation(context);
@@ -283,13 +298,33 @@ export class ViewerPlayer {
     return context.outgoing;
   }
 
-  async accept(context, signal) {
+  async initialGatherStalled(context) {
     const peer = context.peer;
-    if (signal.kind === "offer") {
-      context.answerSent = false;
+    const gathering = () => ["new", "gathering"].includes(peer.iceGatheringState);
+    if (!gathering() || context.localIce.length > 1) return false;
+    await new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        peer.onicegatheringstatechange = null;
+        context.finishGathering = null;
+        resolve();
+      };
+      const timer = setTimeout(finish, LOCAL_GATHER_MS);
+      context.finishGathering = finish;
+      peer.onicegatheringstatechange = () => { if (!gathering()) finish(); };
+    });
+    return this.current(context) && gathering() && context.localIce.length <= 1
+      && peer.connectionState !== "connected";
+  }
+
+  async answerOffer(context, signal, iceServers) {
+    let replacements = !context.answerSent && iceServers.length === 0 ? MAX_GATHER_REPLACEMENTS : 0;
+    context.answerSent = false;
+    while (this.current(context)) {
+      const peer = context.peer;
       await peer.setRemoteDescription({ type: "offer", sdp: signal.sdp });
       if (!this.current(context)) return;
-      for (const candidate of context.pendingIce.splice(0)) {
+      for (const candidate of context.pendingIce) {
         await peer.addIceCandidate(candidate);
         if (!this.current(context)) return;
       }
@@ -297,11 +332,34 @@ export class ViewerPlayer {
       if (!this.current(context)) return;
       await peer.setLocalDescription(answer);
       if (!this.current(context)) return;
-      await this.send(context, { kind: "answer", sdp: peer.localDescription.sdp });
+      // Snapshot before waiting so later trickled candidates are not also in the SDP.
+      const sdp = peer.localDescription.sdp;
+      const stalled = replacements > 0 && await this.initialGatherStalled(context);
+      if (!this.current(context)) return;
+      if (stalled) {
+        // Nothing has been signaled yet. Only the original offer and early
+        // remote ICE may be reused across peers in this generation.
+        replacements--;
+        context.retryingGather = true;
+        this.notify(context);
+        this.releasePeer(context);
+        this.createPeer(context, iceServers);
+        continue;
+      }
+      context.retryingGather = false;
+      context.pendingIce.length = 0;
+      await this.send(context, { kind: "answer", sdp });
       if (!this.current(context)) return;
       context.answerSent = true;
       for (const ice of context.localIce.splice(0)) await this.send(context, ice);
-    } else if (signal.kind === "ice") {
+      return;
+    }
+  }
+
+  async accept(context, signal, iceServers) {
+    if (signal.kind === "offer") return this.answerOffer(context, signal, iceServers);
+    if (signal.kind === "ice") {
+      const peer = context.peer;
       const candidate = { candidate: signal.candidate, sdpMid: signal.sdp_mid, sdpMLineIndex: signal.sdp_mline_index };
       if (peer.remoteDescription) await peer.addIceCandidate(candidate);
       else {
@@ -320,7 +378,7 @@ export class ViewerPlayer {
       if (!context.peer) this.createPeer(context, batch.ice_servers);
       for (const signal of batch.signals) {
         if (!this.current(context)) return;
-        await this.accept(context, signal);
+        await this.accept(context, signal, batch.ice_servers);
       }
       if (!this.current(context)) return;
       this.pollSenderClock(context);
@@ -344,6 +402,9 @@ export class ViewerPlayer {
 }
 
 function playbackStatus(context) {
+  if (!context.closed && context.retryingGather) {
+    return { state: "waiting", error: "Waiting for network addresses. If prompted, allow Local Network access." };
+  }
   if (!context.closed && context.peer?.connectionState === "disconnected") {
     return { state: "waiting", error: "Connection interrupted; waiting for recovery." };
   }

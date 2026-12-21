@@ -574,6 +574,36 @@ impl SessionManager {
         self.snapshot()
     }
 
+    /// Advance the current host's SDP/ICE exchange without refreshing the source
+    /// catalog, collecting stats or draining capture diagnostics. Call on a
+    /// blocking worker because applying a remote description can wait on WebRTC.
+    /// Returns whether the desktop should keep polling this session.
+    pub fn poll_host_signaling(&mut self) -> bool {
+        if self.state.mode != SessionMode::Host
+            || self.state.stage == SessionStage::Stopped
+            || self.state.transport != SessionTransport::LiveWebRtc
+            || !self.state.signaling_connected
+            || self.state.signaling.is_none()
+            || self.state.webrtc.is_none()
+        {
+            return false;
+        }
+
+        self.process_signaling_events();
+        if self.state.signaling_connected {
+            self.flush_local_transport_signals();
+        }
+        if self
+            .state
+            .webrtc
+            .as_ref()
+            .is_some_and(TransportSession::is_connected)
+        {
+            self.state.stage = SessionStage::LiveWebRtc;
+        }
+        self.state.signaling_connected
+    }
+
     pub fn refresh(&mut self) -> SessionSnapshot {
         self.sync_capture_catalog();
         self.process_signaling_events();
@@ -1930,10 +1960,10 @@ impl SessionManager {
                 "attach local media tracks before creating the offer"
             }
             (SessionMode::Host, _, SessionTransport::LiveWebRtc) if !local_description_ready => {
-                "keep refreshing signaling while the host prepares the local offer"
+                "wait for the host to prepare the local offer"
             }
             (SessionMode::Host, _, SessionTransport::LiveWebRtc) if !remote_description_ready => {
-                "wait for viewer answer and keep refreshing signaling"
+                "wait for the viewer to answer the host offer"
             }
             (SessionMode::Viewer, _, SessionTransport::LiveWebRtc)
                 if !self.state.signaling_connected =>
@@ -1941,9 +1971,9 @@ impl SessionManager {
                 "start signaling server or fix the signaling address, then reconnect"
             }
             (SessionMode::Viewer, _, SessionTransport::LiveWebRtc) if !remote_description_ready => {
-                "wait for host offer and keep refreshing signaling"
+                "wait for the host offer"
             }
-            _ => "keep refreshing signaling until the peer connection is connected",
+            _ => "wait for the peer connection to complete",
         }
     }
 }
@@ -2363,9 +2393,8 @@ mod tests {
         assert!(matches!(
             snapshot.next_action.as_str(),
             "start signaling server or fix the signaling address, then reconnect"
-                | "wait for host offer or refresh signaling"
-                | "wait for host offer and keep refreshing signaling"
-                | "keep refreshing signaling until the peer connection is connected"
+                | "wait for the host offer"
+                | "wait for the peer connection to complete"
         ));
 
         let _ = fs::remove_dir_all(config_dir);
@@ -3158,6 +3187,55 @@ mod tests {
             snapshot.recovery_reason,
             "Signaling is disconnected. Verify the signaling server or address, then reconnect."
         );
+    }
+
+    #[test]
+    fn host_signaling_stops_on_eof_and_leaves_viewer_events_for_its_own_pump() {
+        let (mut manager, config_dir) = new_test_manager("host-poll");
+        let intent = SessionIntent {
+            room: "host-poll".into(),
+            signaling_addr: "127.0.0.1:0".into(),
+            source_label: None,
+            ice_servers: Vec::new(),
+        };
+        manager.start_host(intent.clone());
+        let (client, mut server) = UnixStream::pair().unwrap();
+        manager.state.signaling = Some(
+            SignalingConnection::from_unix_stream_for_tests(client, "host-poll", Role::Sender, 0)
+                .unwrap(),
+        );
+        manager.state.signaling_connected = true;
+        server.write_all(b"WAITING\n").unwrap();
+        server.shutdown(Shutdown::Write).unwrap();
+        assert!(manager.poll_host_signaling());
+        assert_eq!(
+            manager.snapshot().last_signaling_message.as_deref(),
+            Some("waiting for peer")
+        );
+        assert!(!manager.poll_host_signaling());
+        assert!(manager.state.signaling.is_none());
+        assert_eq!(manager.snapshot().recovery_state, "signaling_unavailable");
+
+        let generation = manager
+            .start_playback_viewer(intent)
+            .viewer_generation
+            .unwrap();
+        let (client, mut server) = UnixStream::pair().unwrap();
+        manager.state.signaling = Some(
+            SignalingConnection::from_unix_stream_for_tests(client, "host-poll", Role::Receiver, 0)
+                .unwrap(),
+        );
+        manager.state.signaling_connected = true;
+        server.write_all(b"WAITING\n").unwrap();
+        assert!(!manager.poll_host_signaling());
+        assert!(manager.snapshot().last_signaling_message.is_none());
+        assert!(manager.poll_viewer_signaling(generation).unwrap().active);
+        assert_eq!(
+            manager.snapshot().last_signaling_message.as_deref(),
+            Some("waiting for peer")
+        );
+        manager.stop();
+        let _ = fs::remove_dir_all(config_dir);
     }
 
     #[test]

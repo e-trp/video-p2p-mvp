@@ -555,13 +555,14 @@
       });
       assert(results.at(-1).result === "PASS", "Native source startup failed");
       await check("Native publication runs without host diagnostic polling", async () => {
+        // session_snapshot and Refresh both pump signaling. Observe capture only
+        // so the foreground viewer cannot depend on the host WebView's timers.
         await until(async () => {
-          await refresh();
-          const state = await snapshot();
+          const state = (await invoke("poll_capture_stream")).session;
           evidence.negotiationHost = { time: Date.now(), window: await invoke("gui_qa_window_state"),
             visibility: document.visibilityState, snapshot: state };
           await persist();
-          return state.transport_state === "connected";
+          return state.transport_state === "connected" && state.stage === "live_webrtc";
         }, "native viewer connected", 30000);
         const before = await snapshot();
         await sleep(2200);

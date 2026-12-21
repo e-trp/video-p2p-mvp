@@ -12,7 +12,7 @@ Use the [browser probes](#verification) to check decoding and recovery with synt
 4. Click Enable Sound to hear the received audio. Video controls support play/pause, volume, and fullscreen. If autoplay is blocked, click the play control.
 5. Check moving video, audible output, decoded video/received audio sample counts, and player errors. Received samples alone do not prove speaker output. Stop/reset/switch role closes the peer, stops media tracks, and clears the video element.
 
-Host signaling uses the session refresh loop during setup. The viewer has a separate ~100 ms signaling pump and one-second stats reports, independent of diagnostic auto-refresh. Turning diagnostic refresh off does not pause established playback. A transient disconnection remains visible; recovery clears that message and preserves any play/pause or autoplay guidance. A failed connection stops the player and rejects delayed signals/reports until reconnect creates a new generation. Reconnect does not restart host capture automatically. For an established connection lost after replacing a peer, rebuild both peers so host SDP/DTLS state is refreshed.
+The desktop host processes signaling in Rust and the viewer polls signaling in the WebView, each about every 100 ms. The viewer reports stats once a second. Both negotiation and playback work with Auto Refresh disabled. A transient disconnection remains visible; recovery clears that message and preserves any play/pause or autoplay guidance. A failed connection stops the player and rejects delayed signals/reports until reconnect creates a new generation. Reconnect does not restart host capture automatically. For an established connection lost after replacing a peer, rebuild both peers so host SDP/DTLS state is refreshed.
 
 ## Reading Viewer Diagnostics
 
@@ -42,6 +42,10 @@ The sender now supports [receive-only RTCP clock exchange](MEDIA_PIPELINE.md#rec
 
 Every command is validated against the active generation and terminal playback state. Delayed responses/callbacks from stopped, failed, or replaced sessions cannot resume signaling or overwrite the session's diagnostics. The player buffers remote ICE until the offer is applied and sends its answer before local ICE. Stop/reconnect cancels pending work and releases tracks and the peer, including when an ICE operation is awaiting completion. Diagnostic refresh preserves the stopped state. Codec/WebView/SDP failures are shown in the player, distinct from a user-gesture/autoplay block.
 
+On the initial offer without configured ICE servers, the viewer waits for local gathering to finish or for a second candidate. WebKit can stay in `gathering` with a single unusable mDNS candidate on first launch. After three seconds without either readiness signal, the player closes that peer and its tracks, then applies the same offer and any early remote ICE to a fresh peer. The player displays Local Network guidance during recovery. Stop or a generation change cancels the wait.
+
+Only the selected peer sends an answer followed by its queued candidates. The viewer permits at most ten replacements (30 seconds of gathering waits) before using ordinary trickle ICE. Configured STUN/TURN sessions and subsequent offers use trickle ICE immediately. This recovery runs before the first answer and does not restart an established connection.
+
 Graceful signaling EOF is detected by the viewer pump. Complete final messages are delivered once before closure is reported, and the backend releases failed signaling and recommends reconnecting. Signaling loss alone retains the current peer/player generation; new signaling sends fail. Manual Reconnect replaces the generation and clears its playback counters.
 
 Both peers use BUNDLE for shared media transport. The viewer requires `max-bundle`; host SDP advertises Constrained Baseline H.264 Level 3.1 (`42e01f`, packetization mode 1), 90 kHz video, and 48 kHz stereo Opus. VideoToolbox SPS tests verify the advertised profile constraints. Synthetic playback and initial-keyframe-loss recovery were verified in macOS WKWebView and Chromium, separately from the packaged Tauri app.
@@ -70,6 +74,15 @@ node scripts/test-viewer-playback.mjs
 ```
 
 The probe starts a local signaling server, a synthetic VideoToolbox/Opus host, the real SessionManager viewer bridge, and a hidden WKWebView loading the actual player module. It checks decoded video dimensions/pixel color, nonzero decoded PCM through a Web Audio analyzer, backend counters, and stop followed by diagnostic refresh closing the peer and ending its media tracks. It also requires fresh sender-clock RTT/uncertainty through the Rust snapshot and compares mapped time to the same-machine wall/performance-clock reference, allowing the reported uncertainty plus 5 ms for local clock observation precision. This is a local calibration check, not media latency or cross-machine acceptance. Audio output in this test has zero gain. No screen recording, camera/microphone capture, external signaling/STUN/TURN, or user preferences are used. The hidden probe allows autoplay; actual user-gesture behavior is separately covered by unit tests and needs manual desktop QA.
+
+To exercise [BUG-023](BUGS.md#bug-023-retained-qa-launchservices-viewer-fails-initial-negotiation) deterministically, run both commands after the builds above.
+
+```bash
+node scripts/test-viewer-playback.mjs --stalled-gathering
+node scripts/test-viewer-playback.mjs --chrome --stalled-gathering
+```
+
+The probe exposes only one candidate and a persistent gathering state on each of the first two browser peers. Both must close and release their tracks. The third, unmodified peer must negotiate, decode pixels and nonzero PCM, and pass the usual cleanup checks. Verify actual first-launch behavior separately with the [native runner](GUI_TAURI.md#launchservices-client-comparison).
 
 The synthetic host allows up to 90 seconds for a viewer connection, then streams for up to 40 seconds from the first connected state. Browser/runner startup does not consume the streaming window; disconnect/reconnect does not reset it. A missing viewer produces an explicit startup error. Root CI also runs the portable probe-lifetime unit tests above.
 

@@ -24,7 +24,7 @@ For dependencies, running/building the app, and troubleshooting, see [installati
 3. Give both instances the same **Room** and **Signaling** address. `127.0.0.1:7000` works only when both peers and the server are on the same machine; other machines must use the server's reachable address.
 4. On the macOS host, grant Screen Recording access, refresh the catalog, select a real source, and set **Include Audio**. Audio requires macOS 13+ and a source with audio support.
 5. Click **Start Host Prototype**. It prepares signaling and starts capture; encoded media is published when the viewer connects. **Prepare Host** only prepares the session; use **Start Native Capture** separately.
-6. On the second instance, click **Join Viewer** or **Prepare Viewer**. The **Remote Window** panel starts video muted. Click **Enable Sound** for audio; click the native play control if autoplay is blocked.
+6. On the second instance, click **Join Viewer** or **Prepare Viewer**. If macOS asks for **Local Network** access, allow it to connect to nearby peers. The viewer retries automatically while waiting for network addresses. The **Remote Window** panel starts video muted. Click **Enable Sound** for audio; click the native play control if autoplay is blocked.
 
 The CLI `webrtc-viewer` is a short negotiation/RTP diagnostic command that exits after connection. Use a second desktop instance for sustained playback.
 
@@ -36,7 +36,7 @@ The CLI `webrtc-viewer` is a short negotiation/RTP diagnostic command that exits
 | Signaling | TCP `host:port`, not an HTTP/WSS URL |
 | ICE Servers | Optional entries, one per line: `url` or `url|username|credential` |
 | Save Config | Persist room, signaling, and ICE settings |
-| Auto Refresh / Refresh Every | Persist diagnostic/host-signaling polling enablement and interval |
+| Auto Refresh / Refresh Every | Save whether diagnostics refresh automatically and how often |
 | Prepare Host | Create the Rust host peer and send its initial offer when signaling is available |
 | Prepare Viewer / Join Viewer | Create the desktop WebView viewer session |
 | Stop | Close the session/capture/player; refresh does not restart it |
@@ -52,7 +52,7 @@ turn:turn.example.com:3478?transport=udp|username|credential
 
 Unsaved form drafts survive background refresh. **Reconnect** applies edited session fields before rebuilding the peer. On the host, start capture again after reconnect. If an established peer is replaced and the other side remains tied to its old SDP/DTLS session, rebuild both peers.
 
-Host signaling needs refresh during negotiation. Viewer signaling runs independently of Auto Refresh. Once negotiation completes, capture, publication, and viewer playback continue with diagnostic refresh disabled.
+You can turn off **Auto Refresh** before starting either peer. Both peers still connect and stream. Use **Refresh** to see current diagnostics.
 
 ## Capture Selection And Lifecycle
 
@@ -85,7 +85,7 @@ RTP reception is not proof of decoded playback. Raw counters are not publication
 
 The Recovery panel distinguishes healthy/negotiating/stopped, signaling unavailability, and disconnected/failed/closed transport. **Reconnect** is available after preparing a role and rebuilds that role. It is manual session recreation, not an automatic ICE restart. Transient viewer disconnections keep the player available; terminal failure closes it until reconnect.
 
-When the signaling server closes the connection, host **Refresh** or the viewer's independent signaling pump detects it and recommends reconnecting. Complete final server messages are processed before closure is reported. Signaling loss alone keeps the current peer/player in place; verify whether media is still arriving. Restore the server and use **Reconnect** when needed; this rebuilds the session, and host capture must be started again.
+When the signaling server closes the connection, both desktop roles detect the closure independently of Auto Refresh. Refresh the diagnostics to see reconnect guidance. Complete final server messages are processed before closure is reported. Signaling loss alone keeps the current peer/player in place; verify whether media is still arriving. Restore the server and use **Reconnect** when needed; this rebuilds the session, and host capture must be started again.
 
 Screen Recording permission can require relaunch. Restart the app, refresh/select a native source, and retry. Passive refresh does not request permission; explicit capture start can request it.
 

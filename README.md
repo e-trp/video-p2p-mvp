@@ -8,7 +8,7 @@ The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playb
 
 - TCP signaling for one host and one viewer per room, SDP/ICE relay, and late-join replay.
 - Native macOS window/application/display capture; audio requires macOS 13+.
-- Continuous H.264/Opus publication independent of GUI diagnostic refresh after negotiation.
+- Desktop negotiation and continuous H.264/Opus publication work with Auto Refresh off.
 - Desktop viewer video/audio playback, muted startup, explicit sound controls, and lifecycle cleanup.
 - RTCP PLI/FIR keyframe recovery with coalescing, a 500 ms cooldown, and host counters.
 - Source selection, stop/reset/reconnect, session diagnostics, and local preferences.

@@ -493,6 +493,11 @@ impl TransportSession {
         Ok(())
     }
 
+    /// Read the current peer state without collecting the full WebRTC stats report.
+    pub fn is_connected(&self) -> bool {
+        self.peer_connection.connection_state() == RTCPeerConnectionState::Connected
+    }
+
     pub fn snapshot(&self) -> TransportSnapshot {
         let stats_report = self
             .runtime

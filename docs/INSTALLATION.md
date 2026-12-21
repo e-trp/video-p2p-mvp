@@ -120,7 +120,7 @@ Opening static HTML outside Tauri does not execute Rust commands. Run `cargo tau
 
 Check that signaling is running, both peers use the same room, and both can reach its TCP address. `127.0.0.1` refers to each machine itself; for different machines use the server's reachable address. A room supports one host and one viewer; stop old peers before reusing their roles.
 
-Keep host Auto Refresh enabled during negotiation or use manual Refresh to process answer/ICE. Viewer signaling has an independent pump. For different networks, configure reachable STUN/TURN servers and inspect ICE diagnostics. Real cross-network/NAT coverage is still outstanding.
+Both desktop peers can connect with Auto Refresh off. Use Refresh to inspect current diagnostics. For different networks, configure reachable STUN/TURN servers and inspect ICE diagnostics. Real cross-network/NAT coverage is still outstanding.
 
 ### No decoded picture or audible audio
 

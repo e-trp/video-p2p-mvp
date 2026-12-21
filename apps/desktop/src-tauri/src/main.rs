@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use app_core::{
-    CaptureCatalogSnapshot, SessionIntent, SessionManager, SessionMode, SessionSnapshot,
-    SessionStage, SessionTransport, ViewerPlaybackReport, ViewerSignal, ViewerSignalingBatch,
-    ViewerTiming, parse_ice_server_entries,
+    CaptureCatalogSnapshot, SessionIntent, SessionMode, SessionSnapshot, SessionStage,
+    SessionTransport, ViewerPlaybackReport, ViewerSignal, ViewerSignalingBatch, ViewerTiming,
+    parse_ice_server_entries,
 };
 use serde::Serialize;
-use std::sync::Mutex;
+mod desktop_session;
+use desktop_session::DesktopSession;
 
 #[cfg(feature = "gui-qa")]
 mod gui_qa;
@@ -126,7 +127,7 @@ struct CaptureCatalogView {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn project_status(state: tauri::State<'_, Mutex<SessionManager>>) -> ProjectStatus {
+fn project_status(state: tauri::State<'_, DesktopSession>) -> ProjectStatus {
     let snapshot = state.lock().expect("session state poisoned").snapshot();
     ProjectStatus {
         stage: format_session_stage(snapshot.stage).to_string(),
@@ -138,13 +139,13 @@ fn project_status(state: tauri::State<'_, Mutex<SessionManager>>) -> ProjectStat
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn session_snapshot(state: tauri::State<'_, Mutex<SessionManager>>) -> SessionView {
+fn session_snapshot(state: tauri::State<'_, DesktopSession>) -> SessionView {
     let snapshot = state.lock().expect("session state poisoned").refresh();
     map_snapshot(snapshot)
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn capture_catalog(state: tauri::State<'_, Mutex<SessionManager>>) -> CaptureCatalogView {
+fn capture_catalog(state: tauri::State<'_, DesktopSession>) -> CaptureCatalogView {
     let mut state = state.lock().expect("session state poisoned");
     let catalog = state.capture_catalog();
     let snapshot = state.snapshot();
@@ -157,7 +158,7 @@ fn start_host(
     signaling_addr: String,
     source_label: Option<String>,
     ice_servers: Option<String>,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> CommandResult {
     let parsed_ice_servers = match parse_ice_servers_for_command(&state, ice_servers) {
         Ok(value) => value,
@@ -172,6 +173,7 @@ fn start_host(
             source_label,
             ice_servers: parsed_ice_servers,
         });
+    state.wake_host(&snapshot);
     let message = if snapshot.local_offer_ready {
         format!("host session prepared for room={room}; local offer sent automatically")
     } else {
@@ -190,7 +192,7 @@ fn join_room(
     room: String,
     signaling_addr: String,
     ice_servers: Option<String>,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> CommandResult {
     let parsed_ice_servers = match parse_ice_servers_for_command(&state, ice_servers) {
         Ok(value) => value,
@@ -216,7 +218,7 @@ fn join_room(
 #[tauri::command(rename_all = "snake_case")]
 fn viewer_poll_signals(
     generation: u64,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> Result<ViewerSignalingBatch, String> {
     state
         .lock()
@@ -228,7 +230,7 @@ fn viewer_poll_signals(
 fn viewer_send_signal(
     generation: u64,
     signal: ViewerSignal,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> Result<(), String> {
     state
         .lock()
@@ -240,7 +242,7 @@ fn viewer_send_signal(
 fn viewer_report_playback(
     generation: u64,
     report: ViewerPlaybackReport,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> Result<(), String> {
     state
         .lock()
@@ -249,7 +251,7 @@ fn viewer_report_playback(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn start_local_demo(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn start_local_demo(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let snapshot = state
         .lock()
         .expect("session state poisoned")
@@ -268,7 +270,7 @@ fn update_session_config(
     signaling_addr: Option<String>,
     source_label: Option<String>,
     ice_servers: Option<String>,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> CommandResult {
     let parsed_ice_servers = match parse_ice_servers_for_command(&state, ice_servers) {
         Ok(value) => value,
@@ -292,7 +294,7 @@ fn update_session_config(
 fn select_capture_source(
     source_id: String,
     include_audio: bool,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> CommandResult {
     let snapshot = state
         .lock()
@@ -314,7 +316,7 @@ fn select_capture_source(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn publish_debug_capture_samples(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn publish_debug_capture_samples(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let snapshot = state
         .lock()
         .expect("session state poisoned")
@@ -328,7 +330,7 @@ fn publish_debug_capture_samples(state: tauri::State<'_, Mutex<SessionManager>>)
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn start_capture_stream(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn start_capture_stream(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let mut state = state.lock().expect("session state poisoned");
     match state.start_capture_stream() {
         Ok(snapshot) => CommandResult {
@@ -348,7 +350,7 @@ fn start_capture_stream(state: tauri::State<'_, Mutex<SessionManager>>) -> Comma
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn poll_capture_stream(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn poll_capture_stream(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let snapshot = state
         .lock()
         .expect("session state poisoned")
@@ -362,7 +364,7 @@ fn poll_capture_stream(state: tauri::State<'_, Mutex<SessionManager>>) -> Comman
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn stop_capture_stream(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn stop_capture_stream(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let snapshot = state
         .lock()
         .expect("session state poisoned")
@@ -376,7 +378,7 @@ fn stop_capture_stream(state: tauri::State<'_, Mutex<SessionManager>>) -> Comman
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn stop_session(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn stop_session(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let snapshot = state.lock().expect("session state poisoned").stop();
 
     CommandResult {
@@ -387,14 +389,17 @@ fn stop_session(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn reconnect_session(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
-    let mut state = state.lock().expect("session state poisoned");
+fn reconnect_session(session: tauri::State<'_, DesktopSession>) -> CommandResult {
+    let mut state = session.lock().expect("session state poisoned");
     match state.reconnect() {
-        Ok(snapshot) => CommandResult {
-            ok: true,
-            message: "session reconnected with the current configuration".to_string(),
-            session: map_snapshot(snapshot),
-        },
+        Ok(snapshot) => {
+            session.wake_host(&snapshot);
+            CommandResult {
+                ok: true,
+                message: "session reconnected with the current configuration".to_string(),
+                session: map_snapshot(snapshot),
+            }
+        }
         Err(error) => {
             let snapshot = state.snapshot();
             CommandResult {
@@ -407,7 +412,7 @@ fn reconnect_session(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandR
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn clear_session_logs(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn clear_session_logs(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let snapshot = state.lock().expect("session state poisoned").clear_logs();
 
     CommandResult {
@@ -418,7 +423,7 @@ fn clear_session_logs(state: tauri::State<'_, Mutex<SessionManager>>) -> Command
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn reset_session(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResult {
+fn reset_session(state: tauri::State<'_, DesktopSession>) -> CommandResult {
     let snapshot = state.lock().expect("session state poisoned").reset();
 
     CommandResult {
@@ -432,7 +437,7 @@ fn reset_session(state: tauri::State<'_, Mutex<SessionManager>>) -> CommandResul
 fn update_ui_preferences(
     auto_refresh_enabled: Option<bool>,
     refresh_interval_secs: Option<u32>,
-    state: tauri::State<'_, Mutex<SessionManager>>,
+    state: tauri::State<'_, DesktopSession>,
 ) -> CommandResult {
     let mut state = state.lock().expect("session state poisoned");
     match state.update_ui_preferences(auto_refresh_enabled, refresh_interval_secs) {
@@ -460,9 +465,10 @@ fn specification_markdown() -> String {
 fn main() {
     let builder = tauri::Builder::default()
         .setup(|app| {
+            use tauri::Manager;
+            app.manage(DesktopSession::new()?);
             #[cfg(target_os = "linux")]
             {
-                use tauri::Manager;
                 use webkit2gtk::{SettingsExt, WebViewExt};
 
                 let window = app.get_webview_window("main").ok_or_else(|| {
@@ -477,11 +483,8 @@ fn main() {
                     view.set_settings(&settings);
                 })?;
             }
-            #[cfg(not(target_os = "linux"))]
-            let _ = app;
             Ok(())
         })
-        .manage(Mutex::new(SessionManager::new()))
         .invoke_handler(|invoke: tauri::ipc::Invoke<tauri::Wry>| {
             #[cfg(feature = "gui-qa")]
             if invoke.message.command().starts_with("gui_qa_") {
@@ -627,7 +630,7 @@ fn map_snapshot(snapshot: SessionSnapshot) -> SessionView {
 }
 
 fn parse_ice_servers_for_command(
-    state: &tauri::State<'_, Mutex<SessionManager>>,
+    state: &tauri::State<'_, DesktopSession>,
     ice_servers: Option<String>,
 ) -> Result<Vec<app_core::IceServerEntry>, Box<CommandResult>> {
     parse_ice_server_entries(ice_servers.as_deref().unwrap_or_default()).map_err(|error| {
