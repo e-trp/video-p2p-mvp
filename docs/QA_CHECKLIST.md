@@ -10,7 +10,7 @@ Follow the linked build and environment instructions before running a scenario f
 | --- | --- | --- |
 | Can the browser play and recover synthetic media? | [WKWebView and Chrome probes](VIEWER_PLAYBACK.md#verification), normal, `--keyframe-recovery` and `--stalled-gathering` | Decoded pixels, nonzero PCM, recovery after initial keyframe loss in recovery mode, successful cleanup |
 | Do Tauri controls keep their state? | [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner), `--scenario controls`, `source-picker`, `preferences` and `window-visibility` | Correct source ID, saved preferences, errors visible, hidden window restored without replacing the session |
-| Does real macOS capture reach the viewer? | [Native desktop runner](GUI_TAURI.md#native-desktop-playback-qa), default and `--source-lifecycle` | Moving pixels and PCM with audio enabled, no audio packets on opt-out, source switch and return on the same viewer, clean Stop |
+| Does real macOS capture reach the viewer? | [Native desktop runner](GUI_TAURI.md#native-desktop-playback-qa), default, `--hidden-viewer` and `--source-lifecycle` | Moving pixels after restoring a hidden viewer on the same connection, PCM with audio enabled, no audio packets on opt-out, source switch and return on the same viewer, clean Stop |
 | Is the selected application's audio isolated? | [Concurrent audio fixtures](MACOS_CAPTURE.md#verification) | Silent source delivers silent buffers while the other plays a tone |
 | Are the timing diagnostics available? | [Browser probes](VIEWER_PLAYBACK.md#verification) with `--clock-sync` and [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner) with `--scenario viewer` | Audio and video RTCP round trips, finite frame estimates, fresh calibration through pause and cleared diagnostics on Stop. End-to-end accuracy remains open |
 | Does the Debian package play a second session? | [Package checks](DISTRIBUTION.md#local-packaging-and-verification) and [manual reconnect](#debian-viewer-reconnect) | Moving video and selected audio before and after reconnect. The [Debian shell test](DEBIAN_CI.md) only covers startup and controls |
@@ -178,7 +178,8 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 - [ ] Check a direct path with configured STUN and a relay path with deployed TURN/credentials.
 - [ ] Confirm selected candidate-pair path hints and available stats; reject invalid ICE schemes before save/start.
 - [ ] Test restrictive NAT, loss/outage/reconnect, and sustained congestion.
-- [ ] Measure capture-to-render latency, A/V skew, CPU, and packet loss, with environment/load recorded.
+- [ ] Run [native audio-on/off playback](GUI_TAURI.md#native-desktop-playback-qa). Record the sampled video capture-to-display estimate and clock uncertainty for each case. Verify the estimate clears on pause and Stop. Record missing metadata separately.
+- [ ] Compare the estimate with an independent capture-to-render measurement across machines. Record A/V skew, CPU, packet loss, environment and load.
 
 No managed STUN/TURN service or credentials flow is bundled. See [networking](NETWORKING.md).
 

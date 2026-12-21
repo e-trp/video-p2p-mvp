@@ -8,6 +8,7 @@ name = "transport_webrtc"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait = "0.1"
 bytes = "1"
 capture-core = { path = "../capture-core" }
 media-codec = { path = "../media-codec" }

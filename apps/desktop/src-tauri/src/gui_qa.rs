@@ -231,7 +231,9 @@ pub(crate) fn gui_qa_checkpoint(
 ) -> Result<bool, String> {
     if !matches!(
         name.as_str(),
-        "initial-viewer"
+        "viewer-visible"
+            | "publication-checked"
+            | "initial-viewer"
             | "alternate-host"
             | "alternate-viewer"
             | "restored-host"

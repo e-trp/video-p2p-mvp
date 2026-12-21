@@ -236,7 +236,7 @@ export class ViewerPlayer {
   pollSenderClock(context) {
     const channel = context.controlChannel;
     if (context.peer.connectionState !== "connected" || channel?.readyState !== "open" || channel.bufferedAmount !== 0) return;
-    const request = context.senderClock.request(performance.now());
+    const request = context.senderClock.request(performance.now(), context.frameObserver?.latest);
     if (request) {
       try { channel.send(request); }
       catch { context.senderClock.reset(); /* Optional clock exchange cannot fail media. */ }
@@ -244,13 +244,16 @@ export class ViewerPlayer {
   }
 
   clearFrameTiming(context) {
+    context.senderClock.clearFrames();
     if (context.frameObserver) {
+      context.frameObserver.latest = null;
       context.frameObserver.mean = null;
       context.frameObserver.count = 0;
     }
   }
 
   stopFrameObservation(context) {
+    context.senderClock.clearFrames();
     const observer = context.frameObserver;
     context.frameObserver = null;
     if (observer?.handle != null) this.video.cancelVideoFrameCallback(observer.handle);
@@ -269,7 +272,7 @@ export class ViewerPlayer {
       try { observer.handle = this.video.requestVideoFrameCallback(onFrame); }
       catch { this.stopFrameObservation(context); /* Optional diagnostics must not prevent playback. */ }
     };
-    const onFrame = (_now, metadata) => {
+    const onFrame = (now, metadata) => {
       if (!ownsStream()) return;
       observer.handle = null;
       const { receiveTime, presentationTime, expectedDisplayTime, presentedFrames } = metadata;
@@ -280,6 +283,7 @@ export class ViewerPlayer {
         // All timestamps share the receiver's performance clock. Display time is
         // estimated and may precede compositor submission. This excludes capture,
         // encoding and network transit.
+        observer.latest = { rtpTimestamp: metadata.rtpTimestamp, receiveTime, expectedDisplayTime, observed: now };
         const delay = expectedDisplayTime - receiveTime;
         observer.count++;
         observer.mean = observer.mean === null ? delay : observer.mean + (delay - observer.mean) / observer.count;
@@ -423,7 +427,7 @@ function emptyReport() {
 
 function emptyTiming() {
   return { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null,
-    clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
+    video_capture_to_display_ms: null, clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
 }
 
 // Cumulative WebRTC durations are seconds. Difference matching per-stream counters
@@ -442,6 +446,7 @@ function collectTiming(stats, peer, context) {
   if (peer.connectionState !== "connected") return emptyTiming();
   const clock = context.senderClock?.estimate(performance.now());
   if (clock) {
+    result.video_capture_to_display_ms = clock.captureToDisplay;
     result.clock_sync_rtt_ms = clock.rtt;
     result.clock_sync_uncertainty_ms = clock.uncertainty;
   }

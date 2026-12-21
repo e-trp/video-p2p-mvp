@@ -1,4 +1,5 @@
 //! Small, optional clock exchange on the existing encrypted control channel.
+use crate::frame_timing::VideoHistory;
 use bytes::Bytes;
 use std::{
     sync::{Arc, Mutex},
@@ -7,12 +8,14 @@ use std::{
 use webrtc::data_channel::RTCDataChannel;
 
 const MAGIC: &[u8; 4] = b"VPC1";
+const FRAME_MAGIC: &[u8; 4] = b"VPC2";
 const REPLY_INTERVAL: Duration = Duration::from_millis(500);
 // JS must represent every microsecond exactly before converting to milliseconds.
 const MAX_SAFE_MICROS: u64 = (1_u64 << 53) - 1;
 
 #[derive(Default)]
 struct Responder {
+    history: VideoHistory,
     last_reply: Option<Instant>,
 }
 
@@ -25,9 +28,14 @@ impl Responder {
         sent_micros: u64,
         now: Instant,
     ) -> Option<Bytes> {
+        let frame = match request.split_at_checked(4)? {
+            (magic, tail) if magic == MAGIC && tail.len() == 4 => None,
+            (magic, tail) if magic == FRAME_MAGIC && tail.len() == 8 => {
+                Some(u32::from_be_bytes(tail[4..].try_into().ok()?))
+            }
+            _ => return None,
+        };
         if is_string
-            || request.len() != 8
-            || &request[..4] != MAGIC
             || received_micros == 0
             || sent_micros < received_micros
             || sent_micros > MAX_SAFE_MICROS
@@ -38,10 +46,18 @@ impl Responder {
         {
             return None;
         }
-        let mut reply = Vec::with_capacity(24);
+        let mut reply = Vec::with_capacity(if frame.is_some() { 36 } else { 24 });
         reply.extend_from_slice(request);
         reply.extend_from_slice(&received_micros.to_be_bytes());
         reply.extend_from_slice(&sent_micros.to_be_bytes());
+        if let Some(rtp) = frame {
+            // Zero signals an unavailable frame without losing the clock exchange.
+            let capture = self
+                .history
+                .capture_micros(rtp, now, received_micros)
+                .unwrap_or(0);
+            reply.extend_from_slice(&capture.to_be_bytes());
+        }
         self.last_reply = Some(now);
         Some(Bytes::from(reply))
     }
@@ -54,9 +70,12 @@ fn unix_micros() -> Option<u64> {
         .and_then(|time| u64::try_from(time.as_micros()).ok())
 }
 
-pub(crate) fn install(channel: &Arc<RTCDataChannel>) {
+pub(crate) fn install(channel: &Arc<RTCDataChannel>, history: VideoHistory) {
     let weak_channel = Arc::downgrade(channel);
-    let responder = Arc::new(Mutex::new(Responder::default()));
+    let responder = Arc::new(Mutex::new(Responder {
+        history,
+        last_reply: None,
+    }));
     channel.on_message(Box::new(move |message| {
         let received = unix_micros();
         let channel = weak_channel.clone();
@@ -106,6 +125,21 @@ mod tests {
         assert_eq!(&reply[..8], b"VPC1\x00\x00\x00\x07");
         assert_eq!(&reply[8..16], &1_000_000_u64.to_be_bytes());
         assert_eq!(&reply[16..], &1_000_250_u64.to_be_bytes());
+    }
+
+    #[test]
+    fn frame_request_preserves_identity_and_reports_unknown_capture_without_losing_calibration() {
+        let now = Instant::now();
+        let mut responder = Responder::default();
+        let request = b"VPC2abcd1234";
+        assert!(responder.reply(request, true, 1, 2, now).is_none());
+        assert!(responder.reply(&request[..11], false, 1, 2, now).is_none());
+        let reply = responder.reply(request, false, 1, 2, now).unwrap();
+        assert_eq!(&reply[..12], request);
+        assert_eq!(&reply[12..20], &1_u64.to_be_bytes());
+        assert_eq!(&reply[20..28], &2_u64.to_be_bytes());
+        assert_eq!(&reply[28..], &0_u64.to_be_bytes());
+        assert!(responder.reply(b"VPC1abcd", false, 1, 2, now).is_none());
     }
 
     #[test]

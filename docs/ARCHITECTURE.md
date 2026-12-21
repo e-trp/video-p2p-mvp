@@ -42,7 +42,7 @@ The host attaches H.264/Opus tracks and a bootstrap data channel before creating
 
 Both desktop roles negotiate independently of diagnostic Auto Refresh. Starting or reconnecting a host wakes a Rust worker that checks the current session every 100 ms for the answer and ICE candidates and sends queued local candidates. It releases the session lock between polls, retains no peer handles and sleeps on Stop, reset, role change or signaling loss. Dropping the desktop session disconnects and joins the worker. The WebView runs the viewer signaling pump. Capture and publication use a separate media worker.
 
-The host's encrypted bootstrap control channel also answers bounded clock-calibration requests. The viewer maps sender Unix time into its performance clock using four timestamps; only fresh RTT/uncertainty diagnostics cross IPC. Media and per-frame capture correlation remain in the media path. Calibration is optional, generation-owned, and expires or resets on channel/peer loss; see [clock calibration](MEDIA_PIPELINE.md#sender-clock-calibration).
+The host's encrypted bootstrap control channel also answers bounded clock-calibration requests. The viewer maps sender Unix time into its performance clock using four timestamps; only numeric timing diagnostics cross IPC. A [frame query](MEDIA_PIPELINE.md#video-frame-correlation) on the same channel matches a displayed video RTP timestamp to a source timestamp. The viewer estimates the delay to expected display without sending media through IPC. Calibration is optional, generation-owned, and expires or resets on channel/peer loss; see [clock calibration](MEDIA_PIPELINE.md#sender-clock-calibration).
 
 ## Capture And Worker Lifecycle
 

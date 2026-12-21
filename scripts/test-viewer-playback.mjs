@@ -119,7 +119,7 @@ function observeFrame(_now, metadata) {
   }
   frameEvidence.last = { receiveTime: metadata.receiveTime, presentationTime: metadata.presentationTime,
     expectedDisplayTime: metadata.expectedDisplayTime, presentedFrames: metadata.presentedFrames,
-    captureTime: metadata.captureTime };
+    captureTime: metadata.captureTime, rtpTimestamp: metadata.rtpTimestamp };
   frameHandle = video.requestVideoFrameCallback(observeFrame);
 }
 if (frameEvidence.callbackApi) frameHandle = video.requestVideoFrameCallback(observeFrame);
@@ -185,6 +185,9 @@ try {
   const frameTimingSupported = frameMetadata && [frameMetadata.receiveTime, frameMetadata.presentationTime,
     frameMetadata.expectedDisplayTime].every(Number.isFinite);
   if (frameTimingSupported) supportedTimings.push("video_receive_to_display_ms");
+  const captureSupported = frameTimingSupported && Number.isInteger(frameMetadata.rtpTimestamp)
+    && player.context.peer.localDescription.sdp.includes("http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time");
+  if (captureSupported) supportedTimings.push("video_capture_to_display_ms");
   supportedTimings.push("clock_sync_rtt_ms", "clock_sync_uncertainty_ms");
   const timingDeadline = Date.now() + 5000;
   let timingSnapshot;
@@ -198,6 +201,9 @@ try {
   }
   if (!frameTimingSupported && timingSnapshot.timing.video_receive_to_display_ms !== null) {
     throw new Error("Unavailable frame timing must remain null");
+  }
+  if (!captureSupported && timingSnapshot.timing.video_capture_to_display_ms !== null) {
+    throw new Error("Missing frame identity must leave capture-to-display timing unavailable");
   }
   // Both probe processes share this machine's wall clock. This is a local
   // calibration oracle only; it is not a remote-host or media-latency assertion.

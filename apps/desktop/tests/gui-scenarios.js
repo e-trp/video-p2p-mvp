@@ -121,7 +121,19 @@
       rtcFrames: stats.filter((s) => s.type === "inbound-rtp" && (s.kind ?? s.mediaType) === "video")
         .reduce((sum, s) => sum + (s.framesDecoded ?? 0), 0) };
   }
-  async function visibleViewerPlayback() {
+  async function hideViewer() {
+    await invoke("gui_qa_visibility", { visible: false });
+    await until(() => document.visibilityState === "hidden", "controlled hidden viewer");
+  }
+  async function observeHiddenPlayback() {
+    await until(async () => {
+      evidence.hiddenPlayback = await observePlayback();
+      return evidence.hiddenPlayback.connection === "connected" && evidence.hiddenPlayback.rtcFrames > 3;
+    }, "controlled hidden video decoding");
+    assert(!evidence.hiddenPlayback.window.visible && evidence.hiddenPlayback.visibility === "hidden",
+      "Visibility regression did not hide the real native window");
+  }
+  async function visibleViewerPlayback(matchesSize = ({ width, height }) => width === 64 && height === 36) {
     const observations = evidence.playbackObservations ??= [];
     let observation;
     await until(async () => {
@@ -133,8 +145,8 @@
       const foreground = observation.window.visible && observation.window.focused
         && observation.visibility === "visible";
       if (!foreground) await invoke("gui_qa_visibility", { visible: true });
-      if (foreground && observation.connection === "connected" && observation.width === 64
-        && observation.height === 36 && observation.readyState >= 2 && !observation.paused
+      if (foreground && observation.connection === "connected" && matchesSize(observation)
+        && observation.readyState >= 2 && !observation.paused
         && observation.elementFrames > 3) return true;
       await sleep(200);
       return false;
@@ -534,7 +546,7 @@
           return { removedSource: config.expected_source_id, state };
         });
       }
-    } else if (config.scenario === "native-host") {
+    } else if (config.scenario === "native-host" || config.scenario === "native-host-visibility") {
       await check("Native host ready", async () => {
         assert(config.native_source_id, "Missing fixture source ID");
         await change("auto-refresh-enabled", false);
@@ -564,15 +576,23 @@
           await persist();
           return state.transport_state === "connected" && state.stage === "live_webrtc";
         }, "native viewer connected", 30000);
+        if (config.scenario === "native-host-visibility") {
+          // Keep the hidden interval separate from the visible publication check.
+          await checkpointWait("viewer-visible");
+        }
         const before = await snapshot();
         await sleep(2200);
         const after = await snapshot();
+        evidence.publication = { beforeVideo: before.encoded_video_frame_count,
+          afterVideo: after.encoded_video_frame_count, beforeAudio: before.encoded_audio_packet_count,
+          afterAudio: after.encoded_audio_packet_count };
         assert(!after.ui_auto_refresh_enabled, "Host polling is enabled");
         assert(after.encoded_video_frame_count > before.encoded_video_frame_count + 5, "Native video publication stalled");
         if (config.native_audio) assert(after.encoded_audio_packet_count > before.encoded_audio_packet_count + 20, "Native audio publication stalled");
         else assert(after.encoded_audio_packet_count === 0, "Audio opt-out published encoded audio");
         return { before, after };
       });
+      if (config.scenario === "native-host-visibility") await checkpoint("publication-checked", true);
       if (config.native_alternate_source_id) {
         await checkpointWait("initial-viewer");
         for (const [sourceId, label, published, observed] of [
@@ -623,7 +643,10 @@
           && after.encoded_audio_packet_count === before.encoded_audio_packet_count, "Publication continued after Stop");
         return after;
       });
-    } else if (config.scenario === "native-viewer") {
+    } else if (config.scenario === "native-viewer" || config.scenario === "native-viewer-visibility") {
+      const hiddenStart = config.scenario === "native-viewer-visibility";
+      let connectedPeer;
+      let generation;
       await change("auto-refresh-enabled", false);
       let mediaReady = false;
       let audio;
@@ -632,10 +655,18 @@
       let gain;
       try {
         await check("Native window pixels decode in the desktop viewer", async () => {
-          form("native-playback-qa"); await refresh(); await click("viewer-prototype-btn");
+          form("native-playback-qa"); await refresh();
+          if (hiddenStart) await hideViewer();
+          await click("viewer-prototype-btn");
+          if (hiddenStart) {
+            await observeHiddenPlayback();
+            connectedPeer = peers.at(-1);
+            generation = (await snapshot()).viewer_generation;
+          }
           const video = el("viewer-video");
-          await until(() => peers.at(-1)?.connectionState === "connected" && video.videoWidth > 100
-            && video.getVideoPlaybackQuality().totalVideoFrames > 3, "native decoded video", 20000);
+          await visibleViewerPlayback(({ width }) => width > 100);
+          if (hiddenStart) assert(peers.at(-1) === connectedPeer && (await snapshot()).viewer_generation === generation,
+            "Restoring visibility replaced the native viewer peer or generation");
           assert(video.muted, "Native viewer did not start muted");
           const canvas = document.createElement("canvas");
           canvas.width = video.videoWidth; canvas.height = video.videoHeight;
@@ -656,6 +687,7 @@
             }
             return changedPixels > 200;
           }, "moving native fixture pixels", 5000);
+          if (hiddenStart) await checkpoint("viewer-visible", true);
           mediaReady = true;
           return { width: canvas.width, height: canvas.height, pixel, changedPixels, state: await snapshot() };
         });
@@ -693,6 +725,32 @@
           else assert(after.received_audio_sample_count === 0 && after.received_audio_packet_count === 0, "Audio opt-out reached the viewer");
           return { peak, rms, audioContext: audio?.state, before, after, outputGain: 0 };
         });
+        await check("Native video capture-to-display estimate reaches the viewer", async () => {
+          assert(mediaReady, "Native video prerequisite failed");
+          await visibleViewerPlayback(({ width }) => width > 100);
+          const video = el("viewer-video");
+          let metadata = null;
+          if (typeof video.requestVideoFrameCallback === "function") {
+            const handle = video.requestVideoFrameCallback((_now, frame) => { metadata = frame; });
+            try { await until(() => metadata, "native frame metadata", 5000); }
+            finally { video.cancelVideoFrameCallback(handle); }
+          }
+          const supported = Number.isInteger(metadata?.rtpTimestamp)
+            && [metadata.receiveTime, metadata.presentationTime, metadata.expectedDisplayTime].every(Number.isFinite)
+            && peers.at(-1).localDescription.sdp.includes("http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time");
+          const field = "video_capture_to_display_ms";
+          await until(async () => {
+            const value = (await snapshot()).viewer_timing[field];
+            return supported ? Number.isFinite(value) && value >= 0 : value === null;
+          }, "native frame correlation", 8000);
+          await refresh();
+          const displayed = row("capture-runtime", "Video Capture to Display (sample, estimated)");
+          assert(supported ? /^[0-9]+\.[0-9]ms$/.test(displayed) : displayed === "n/a", "Incorrect video delay row");
+          const uncertainty = row("capture-runtime", "Clock Mapping Uncertainty (estimated)");
+          if (supported) assert(/^[0-9]+\.[0-9]ms$/.test(uncertainty), "Missing video clock uncertainty");
+          return { supported, displayed, uncertainty };
+        });
+        if (hiddenStart && mediaReady) await checkpointWait("publication-checked");
         if (config.native_alternate_source_id) {
           assert(mediaReady && audio?.state === "running", "Source lifecycle requires decoded native audio/video");
           const originalPeer = peers.at(-1);
@@ -761,7 +819,10 @@
           const peer = peers.at(-1);
           const tracks = el("viewer-video").srcObject?.getTracks() ?? [];
           assert(mediaReady && tracks.length > 0, "No native media tracks to stop");
+          if (hiddenStart) assert(peer === connectedPeer && (await snapshot()).viewer_generation === generation,
+            "Native viewer peer or generation changed before Stop");
           await stopRemainsStopped();
+          assert((await snapshot()).viewer_timing.video_capture_to_display_ms === null, "Stop retained video delay");
           assert(tracks.every((track) => track.readyState === "ended") && peer.signalingState === "closed", "Native viewer retained peer/tracks");
           return { tracks: tracks.map((track) => ({ kind: track.kind, state: track.readyState })) };
         });
@@ -777,8 +838,9 @@
       SenderClock.prototype.accept = function(data, now) {
         const sent = this.pending?.sent;
         const accepted = originalAccept.call(this, data, now);
-        const view = data instanceof ArrayBuffer && data.byteLength === 24 ? new DataView(data) : null;
-        const processing = view ? (Number(view.getBigUint64(16)) - Number(view.getBigUint64(8))) / 1000 : null;
+        const view = data instanceof ArrayBuffer && [24, 36].includes(data.byteLength) ? new DataView(data) : null;
+        const header = view?.byteLength === 36 ? 12 : 8;
+        const processing = view ? (Number(view.getBigUint64(header + 8)) - Number(view.getBigUint64(header))) / 1000 : null;
         exchanges.push({ now, sent, elapsed: sent === undefined ? null : now - sent, processing,
           accepted, consistent: this.consistent, sample: this.sample });
         if (exchanges.length > 32) exchanges.shift();
@@ -786,22 +848,12 @@
       };
       await change("auto-refresh-enabled", false);
       let mediaReady = false;
-      if (config.scenario === "viewer-visibility") {
-        await invoke("gui_qa_visibility", { visible: false });
-        await until(() => document.visibilityState === "hidden", "controlled hidden viewer");
-      }
+      if (config.scenario === "viewer-visibility") await hideViewer();
       await check("Join Viewer with Auto Refresh disabled negotiates real media", async () => {
         form("playback-probe"); await refresh(); await click("viewer-prototype-btn");
         const peer = peers.at(-1);
         const generation = (await snapshot()).viewer_generation;
-        if (config.scenario === "viewer-visibility") {
-          await until(async () => {
-            evidence.hiddenPlayback = await observePlayback();
-            return evidence.hiddenPlayback.connection === "connected" && evidence.hiddenPlayback.rtcFrames > 3;
-          }, "controlled hidden video decoding");
-          assert(!evidence.hiddenPlayback.window.visible && evidence.hiddenPlayback.visibility === "hidden",
-            "Visibility regression did not hide the real native window");
-        }
+        if (config.scenario === "viewer-visibility") await observeHiddenPlayback();
         const visible = await visibleViewerPlayback();
         assert(peers.at(-1) === peer && (await snapshot()).viewer_generation === generation,
           "Restoring visibility replaced the viewer peer/generation");
@@ -940,6 +992,7 @@
         el("viewer-video").pause(); await sleep(120);
         assert(el("viewer-video").paused, "Pause did not apply");
         await until(async () => (await snapshot()).viewer_timing.video_receive_to_display_ms === null, "paused frame timing cleared");
+        assert((await snapshot()).viewer_timing.video_capture_to_display_ms === null, "Paused capture timing remained visible");
         assert(Number.isFinite((await snapshot()).viewer_timing.clock_sync_rtt_ms), "Pause lost sender calibration");
         await el("viewer-video").play();
         assert(!el("viewer-video").paused, "Resume did not apply");

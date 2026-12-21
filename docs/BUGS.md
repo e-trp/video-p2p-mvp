@@ -23,6 +23,8 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | [BUG-029](#bug-029-mdns-regression-fails-during-peer-teardown) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | OPEN | Transport teardown failure; cause unknown | Reproduce SCTP reset error after the mDNS connection assertion |
 | [BUG-032](#bug-032-chrome-clock-probe-omits-rtcp-rtt-after-measurements) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Clock-probe failure; cause unknown | Correlate browser statistics history with host RTCP exchanges on reproduction |
 | [BUG-033](#bug-033-tauri-sender-clock-calibration-timeout) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Tauri calibration timeout | Verify convergence with retained exchange history if the timeout recurs |
+| [BUG-035](#bug-035-native-viewer-timing-run-times-out-before-visible-playback) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native QA visibility failure | Record the fixing revision after the native regression checks |
+| [BUG-036](#bug-036-low-native-video-publication-during-hidden-viewer-startup) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native startup or fixture behavior | Compare source updates, capture and publication while the viewer is hidden |
 
 ### BUG-028: Debian Viewer Cannot Create a WebRTC Peer
 
@@ -76,6 +78,17 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 - **Reproduction** — Build the [GUI fixtures](GUI_TAURI.md#real-tauri-gui-regression-runner) and run `node scripts/test-tauri-gui.mjs --scenario viewer`. On December 9 the eight-second wait expired with both clock values null despite an open channel, connected peer, decoded video and PCM. Three compatible exchanges should populate both values. Subsequent attempts passed.
 - **Partial finding** — A later reply with 12 µs of sender processing arrived within one receiver tick. Subtracting processing from zero elapsed time discarded calibration. Commit `85f2c26` handles [sub-millisecond clock resolution](MEDIA_PIPELINE.md#sender-clock-calibration). The original timeout lacks per-reply evidence and may have another cause.
 - **Next action and closure** — Compare `clockExchanges` in `viewer.json` with channel readiness and IPC snapshots. Reproduce the missing reports, address the condition and verify repeated convergence at the original deadline, pause and Stop.
+
+### BUG-035: Native Viewer Timing Run Times Out Before Visible Playback
+
+- **Scope and reproduction** — P2, INVESTIGATING, M1-F1, macOS arm64 `0.1.0` native QA. On December 21 the [native desktop runner](GUI_TAURI.md#native-desktop-playback-qa) passed audio-on. In audio-off the host published video and the viewer reported connected with a hidden document. The 20-second element-frame wait expired before the pixel and timing checks. Frequency unknown.
+- **Evidence and next action** — The native timing scenario now uses the existing visible-viewer prerequisite before observing frames. The first retry had visible windows throughout. The controlled `--hidden-viewer` run on macOS 27.2.1 arm64 reproduced zero element frames with 6 and 4 decoded WebRTC frames in the audio-on and audio-off cases. After restoration, both sessions showed moving 1144×720 pixels on the same peers and generations, video delay estimates of 92.2 and 43.5 ms, and clean Stop with cleared delay. All 24 checks passed. The two earlier host publication failures are tracked separately in BUG-036. Record the fixing revision after the remaining checks.
+
+### BUG-036: Low Native Video Publication During Hidden Viewer Startup
+
+- **Scope** — P2, INVESTIGATING, M1-F1, macOS arm64 `0.1.0` native QA on December 21. While testing BUG-035 with a hidden viewer, the host published only five frames by the failed audio-on check despite 121 audio packets. The audio-off control passed. Starting the 2.2-second observation after the first video publication still failed in a second run with audio off (2 to 4 frames). The audio-on control passed. Both viewers subsequently showed moving pixels.
+- **Reproduction and uncertainty** — Run the [hidden native viewer test](GUI_TAURI.md#native-desktop-playback-qa). Compare host counts at connection and at visible playback with the time and decoded frames in `hiddenPlayback`. To repeat the original observation, measure the host counters for 2.2 seconds immediately after connection, before waiting for `viewer-visible`. Expect more than five new frames from the animated source. The fixture's update rate while occluded, native capture cadence and encoder startup have not been isolated.
+- **Next action and closure** — Compare timestamped source updates, incoming capture samples and encoded frames with the fixture visible and occluded under otherwise identical conditions. Identify and correct the cause and repeat both audio modes. The separate publication check after restoring visibility cannot establish performance while hidden.
 
 ## Closed Issues
 

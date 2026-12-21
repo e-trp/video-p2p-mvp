@@ -595,7 +595,7 @@ const videoStats = (timestamp, frames, duration) => ({
   jitterBufferEmittedCount: frames, jitterBufferDelay: duration * 2,
 });
 const noTiming = { video_jitter_buffer_ms: null, audio_jitter_buffer_ms: null, video_decode_ms: null, video_receive_to_display_ms: null,
-  clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
+  video_capture_to_display_ms: null, clock_sync_rtt_ms: null, clock_sync_uncertainty_ms: null };
 
 test("receiver timings use per-interval weighted averages in milliseconds", () => {
   const sample = timingSampler();
@@ -769,4 +769,77 @@ test("missing or rejected frame callback support does not prevent playback", asy
     assert.equal(video.callbacks.size, 0);
     player.stop();
   }
+});
+
+function frameReply(request, senderNow, capture) {
+  const reply = new ArrayBuffer(36);
+  new Uint8Array(reply).set(new Uint8Array(request));
+  const view = new DataView(reply);
+  view.setBigUint64(12, BigInt(senderNow * 1000));
+  view.setBigUint64(20, BigInt(senderNow * 1000));
+  view.setBigUint64(28, BigInt(capture * 1000));
+  return reply;
+}
+
+test("video delay matches the displayed RTP timestamp and uses the frame time, independent of reply arrival", () => {
+  const clock = new SenderClock();
+  const offset = 1_800_000_000_000;
+  clockExchange(clock, 100, offset);
+  clockExchange(clock, 1100, offset);
+  const frame = { rtpTimestamp: 0, observed: 2080, receiveTime: 2040, expectedDisplayTime: 2070 };
+  const request = clock.request(2100, frame);
+  assert.equal(request.byteLength, 12);
+  const reply = frameReply(request, offset + 2110, offset + 2000);
+  const wrong = reply.slice(0);
+  new DataView(wrong).setUint32(8, 1);
+  assert.equal(clock.accept(wrong, 2120), false);
+  assert.equal(clock.accept(reply.slice(0, 35), 2120), false);
+  assert.equal(clock.accept(reply, 2120), true);
+  assert.equal(clock.estimate(2120).captureToDisplay, 70);
+  assert.equal(clock.accept(reply, 2120), false);
+  assert.equal(clock.estimate(4079).captureToDisplay, 70);
+  assert.equal(clock.estimate(4080).captureToDisplay, null);
+});
+
+test("missing, unsafe, future or retired frame timestamps preserve calibration without inventing latency", () => {
+  for (const capture of [0, 490000, 502041, 502111, 1e14, 502000]) {
+    const clock = new SenderClock();
+    clockExchange(clock, 100, 500000);
+    clockExchange(clock, 1100, 500000);
+    const request = clock.request(2100, { rtpTimestamp: 0xffffffff, observed: 2090, receiveTime: 2040, expectedDisplayTime: 2070 });
+    assert.equal(new DataView(request).getUint32(8), 0xffffffff);
+    if (capture === 502000) clock.clearFrames();
+    assert.ok(clock.accept(frameReply(request, 502110, capture), 2120));
+    assert.equal(clock.estimate(2120).captureToDisplay, null);
+  }
+});
+
+test("legacy senders and frames without a fresh RTP identity retain the original clock protocol", () => {
+  for (const rtpTimestamp of [undefined, -1, 0x100000000, 1.5, NaN]) {
+    assert.equal(new SenderClock().request(1100, { rtpTimestamp, observed: 1010 }).byteLength, 8);
+  }
+  const clock = new SenderClock();
+  assert.equal(clock.request(1100, { rtpTimestamp: 1, observed: 100 }).byteLength, 8);
+  const request = clock.request(2100, { rtpTimestamp: 2, observed: 2090 });
+  assert.equal(request.byteLength, 12);
+  const fallback = clock.request(3100, { rtpTimestamp: 3, observed: 3090 });
+  assert.equal(fallback.byteLength, 8);
+  assert.equal(clock.accept(frameReply(request, 502110, 502000), 3110), false);
+  assert.ok(clock.accept(clockReply(fallback, 503110, 503110), 3120));
+});
+
+test("a missed frame reply temporarily falls back to clock calibration and then recovers", () => {
+  const clock = new SenderClock();
+  const frame = (now) => ({ rtpTimestamp: 42, observed: now - 20, receiveTime: now - 60, expectedDisplayTime: now - 30 });
+  assert.equal(clock.request(100, frame(100)).byteLength, 12);
+  for (const now of [1100, 2100, 3100, 4100, 5100]) {
+    const request = clock.request(now, frame(now));
+    assert.equal(request.byteLength, 8);
+    assert.ok(clock.accept(clockReply(request, 500010 + now, 500010 + now), now + 20));
+  }
+  assert.equal(clock.estimate(5120).captureToDisplay, null);
+  const retry = clock.request(6100, frame(6100));
+  assert.equal(retry.byteLength, 12);
+  assert.ok(clock.accept(frameReply(retry, 506110, 506000), 6120));
+  assert.equal(clock.estimate(6120).captureToDisplay, 70);
 });

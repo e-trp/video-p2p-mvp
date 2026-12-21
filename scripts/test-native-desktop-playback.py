@@ -139,7 +139,7 @@ def await_negotiation_evidence(child, directory, timeout=15):
 
 
 def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=False,
-             viewer_binary=None, host_launcher=None, viewer_launcher=None):
+             viewer_binary=None, host_launcher=None, viewer_launcher=None, hidden_viewer=False):
     directory = output / ("source-lifecycle" if lifecycle else "audio-on" if audio else "audio-off")
     directory.mkdir()
     stop = directory / "host.stop"
@@ -160,10 +160,10 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
             env.pop("VIDEO_P2P_GUI_QA_ALTERNATE_SOURCE", None)
         host_env = dict(env, VIDEO_P2P_MVP_CONFIG_DIR=str(directory / "host-config"),
                         VIDEO_P2P_GUI_QA_REPORT=str(directory / "host.json"),
-                        VIDEO_P2P_GUI_QA_SCENARIO="native-host")
+                        VIDEO_P2P_GUI_QA_SCENARIO="native-host-visibility" if hidden_viewer else "native-host")
         viewer_env = dict(env, VIDEO_P2P_MVP_CONFIG_DIR=str(directory / "viewer-config"),
                           VIDEO_P2P_GUI_QA_REPORT=str(directory / "viewer.json"),
-                          VIDEO_P2P_GUI_QA_SCENARIO="native-viewer")
+                          VIDEO_P2P_GUI_QA_SCENARIO="native-viewer-visibility" if hidden_viewer else "native-viewer")
         with client(binary, directory / "host.log", host_env, host_launcher) as (host, host_info):
             processes = {"host": host_info}
             process_record = directory / "processes.json"
@@ -224,6 +224,8 @@ def arguments(argv=None):
                         help="start both clients or just the viewer as new macOS app instances")
     parser.add_argument("--probe", type=Path, default=ROOT / "target/debug/examples/capture_probe")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--hidden-viewer", action="store_true",
+                        help="hide the viewer before Join and verify recovery on the connected peer")
     parser.add_argument("--source-lifecycle", action="store_true",
                         help="switch between distinct sources, restore the original, then close it")
     args = parser.parse_args(argv)
@@ -247,7 +249,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     results = []
-    summary = {"success": False, "results": results, "binary": str(args.binary.resolve()),
+    summary = {"success": False, "hidden_viewer": args.hidden_viewer, "results": results, "binary": str(args.binary.resolve()),
                "os": subprocess.check_output(["sw_vers"], text=True)}
     try:
         summary["clients"] = {}
@@ -282,7 +284,7 @@ def main():
                                             tone, signaling, output, audio, args.source_lifecycle,
                                             args.viewer_binary,
                                             host_launcher=launcher if args.launch_services == "both" else None,
-                                            viewer_launcher=launcher))
+                                            viewer_launcher=launcher, hidden_viewer=args.hidden_viewer))
         summary["success"] = all(result["success"] for result in results)
     except Exception as error:
         summary["error"] = str(error)

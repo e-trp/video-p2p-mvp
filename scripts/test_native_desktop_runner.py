@@ -156,7 +156,7 @@ class NativeDesktopRunnerTests(unittest.TestCase):
         self.assertNotIn("viewer_exit", result)
         self.assertFalse(result["success"])
 
-    def run_case(self, viewer=None, startup_error=None, viewer_error=None, evidence_error=None):
+    def run_case(self, viewer=None, startup_error=None, viewer_error=None, evidence_error=None, hidden_viewer=False):
         launched = []
         exited = []
 
@@ -187,7 +187,7 @@ class NativeDesktopRunnerTests(unittest.TestCase):
             try:
                 result = runner.run_case(self.host, self.root / "probe", {"Tone": "fixture"},
                                          "tone", "127.0.0.1:7000", self.root, True,
-                                         viewer_binary=viewer)
+                                         viewer_binary=viewer, hidden_viewer=hidden_viewer)
                 self.assertTrue(result["success"])
             finally:
                 fixture.close.assert_called_once()
@@ -203,6 +203,12 @@ class NativeDesktopRunnerTests(unittest.TestCase):
         self.assertEqual(processes, {"host": {"pid": 101, "binary": str(self.host)},
                                      "viewer": {"pid": 102, "binary": str(self.viewer)}})
         self.assertTrue((self.root / "audio-on/host.stop").exists())
+
+    def test_hidden_start_pairs_host_and_viewer_visibility_checks(self):
+        args = self.arguments("--hidden-viewer")
+        self.assertEqual(self.run_case(hidden_viewer=args.hidden_viewer),
+                         [([str(self.host)], "native-host-visibility"),
+                          ([str(self.host)], "native-viewer-visibility")])
 
     def test_default_run_still_launches_the_same_binary_twice(self):
         self.assertEqual([command for command, _ in self.run_case()],

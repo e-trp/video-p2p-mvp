@@ -2025,6 +2025,7 @@ dependencies = [
 name = "transport-webrtc"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "capture-core",
  "interceptor",

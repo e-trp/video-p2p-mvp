@@ -5,6 +5,7 @@ use media::Sample;
 use media_codec::{EncodedAudioPacket, EncodedVideoFrame, H264_FMTP};
 mod capture_time;
 mod clock_sync;
+mod frame_timing;
 mod keyframe;
 mod sender_clock;
 use keyframe::KeyframeRecovery;
@@ -213,6 +214,7 @@ impl TransportSession {
             ..Default::default()
         }));
 
+        let history = frame_timing::VideoHistory::default();
         let peer_connection = runtime.block_on(async {
             let mut media_engine = MediaEngine::default();
             for (capability, payload_type, kind) in [
@@ -258,6 +260,9 @@ impl TransportSession {
                 RTPCodecType::Video,
             );
 
+            if role_is_offerer(&config.role) {
+                registry.add(Box::new(history.clone()));
+            }
             let mut settings = SettingEngine::default();
             // Browser answerers check our numeric candidates. Learn their authenticated
             // peer-reflexive address instead of letting a late mDNS answer change the path.
@@ -293,7 +298,7 @@ impl TransportSession {
                 .block_on(peer_connection.create_data_channel("bootstrap-control", None))
                 .map_err(map_webrtc_error)?;
             install_data_channel_callbacks(&data_channel, &shared);
-            sender_clock::install(&data_channel);
+            sender_clock::install(&data_channel, history);
         }
 
         Ok(Self {

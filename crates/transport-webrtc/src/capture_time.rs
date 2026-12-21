@@ -6,12 +6,16 @@ pub(crate) const URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/abs-c
 
 struct CaptureTime(u64);
 
-pub(crate) fn extension(unix_micros: u64) -> HeaderExtension {
+pub(crate) fn ntp_timestamp(unix_micros: u64) -> u64 {
     // NTP's seconds field deliberately wraps at its 2036 era boundary. Compute
     // from whole microseconds so a large Unix timestamp cannot lose its fraction.
     let seconds = unix_micros / 1_000_000 + 2_208_988_800;
     let fraction = ((unix_micros % 1_000_000) << 32) / 1_000_000;
-    let timestamp = ((seconds & u64::from(u32::MAX)) << 32) | fraction;
+    ((seconds & u64::from(u32::MAX)) << 32) | fraction
+}
+
+pub(crate) fn extension(unix_micros: u64) -> HeaderExtension {
+    let timestamp = ntp_timestamp(unix_micros);
     HeaderExtension::Custom {
         uri: URI.into(),
         extension: Box::new(CaptureTime(timestamp)),

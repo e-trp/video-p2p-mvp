@@ -75,7 +75,7 @@ impl From<ViewerSignal> for SignalingMessage {
 /// Receiver interval timings and fresh sender-clock calibration, in milliseconds.
 ///
 /// Missing browser counters/metadata or an interval without new observations yields
-/// `None`. These metrics do not measure capture-to-display latency or A/V skew.
+/// `None`. The video estimate excludes physical display latency and does not measure A/V skew.
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct ViewerTiming {
     /// Mean residence time of newly emitted video frames in the jitter buffer.
@@ -88,6 +88,9 @@ pub struct ViewerTiming {
     /// by browser presentation callbacks since the last report. Not all frames
     /// necessarily produce callbacks; unsupported/paused/hidden playback may yield `None`.
     pub video_receive_to_display_ms: Option<f64>,
+    /// Latest sampled video source-to-expected-display interval in milliseconds.
+    /// Requires an exact RTP match and a calibrated sender clock.
+    pub video_capture_to_display_ms: Option<f64>,
     /// Application control-channel RTT, excluding sender processing time.
     /// Available after three compatible clock exchanges; expires after five seconds.
     pub clock_sync_rtt_ms: Option<f64>,
@@ -103,6 +106,7 @@ impl ViewerTiming {
             self.audio_jitter_buffer_ms,
             self.video_decode_ms,
             self.video_receive_to_display_ms,
+            self.video_capture_to_display_ms,
             self.clock_sync_rtt_ms,
             self.clock_sync_uncertainty_ms,
         ]
@@ -424,6 +428,7 @@ mod tests {
             audio_jitter_buffer_ms: Some(0.0),
             video_decode_ms: None,
             video_receive_to_display_ms: Some(35.0),
+            video_capture_to_display_ms: Some(62.5),
             clock_sync_rtt_ms: Some(8.0),
             clock_sync_uncertainty_ms: Some(5.0),
         };
@@ -437,14 +442,15 @@ mod tests {
         viewer.report(report.clone()).unwrap();
         assert_eq!(viewer.timing, timing);
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1] {
-            for index in 0..6 {
+            for index in 0..7 {
                 let mut invalid = report.clone();
                 match index {
                     0 => invalid.timing.video_jitter_buffer_ms = Some(value),
                     1 => invalid.timing.audio_jitter_buffer_ms = Some(value),
                     2 => invalid.timing.video_decode_ms = Some(value),
                     3 => invalid.timing.video_receive_to_display_ms = Some(value),
-                    4 => invalid.timing.clock_sync_rtt_ms = Some(value),
+                    4 => invalid.timing.video_capture_to_display_ms = Some(value),
+                    5 => invalid.timing.clock_sync_rtt_ms = Some(value),
                     _ => invalid.timing.clock_sync_uncertainty_ms = Some(value),
                 }
                 invalid.video_frames = 999;
@@ -494,6 +500,7 @@ mod tests {
         .unwrap();
         assert_eq!(timing.video_jitter_buffer_ms, Some(12.5));
         assert_eq!(timing.video_receive_to_display_ms, None);
+        assert_eq!(timing.video_capture_to_display_ms, None);
         assert_eq!(timing.clock_sync_rtt_ms, None);
         assert_eq!(timing.clock_sync_uncertainty_ms, None);
         assert!(timing.is_valid());

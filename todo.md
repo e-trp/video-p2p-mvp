@@ -57,6 +57,7 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 ### Desktop Viewer and Recovery
 
 - [x] Desktop host signaling runs independently of Auto Refresh. Real TCP tests cover initial connection and reconnect, and native playback tests exercise a host without diagnostic refresh during negotiation.
+- [x] [Native hidden-viewer regression](docs/GUI_TAURI.md#native-desktop-playback-qa) exercises window restoration on the same connection, moving fixture pixels, sampled video delay and Stop with audio on and off.
 - [x] [Initial ICE recovery](docs/VIEWER_PLAYBACK.md#signaling-and-lifecycle) keeps incomplete local answers private, releases stalled peers and cancels pending work on Stop.
 - [x] Receive-only WebView `PeerConnection`: video-element decoding/playback without media crossing Tauri IPC.
 - [x] Muted startup, Enable Sound/Mute Sound, playback/error states, and a separate viewer signaling pump.
@@ -105,7 +106,7 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 ## PARTIALLY COMPLETED — INCOMPLETE
 
 - [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
-- [ ] **M1-F1** — [Receiver timing](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [absolute source timestamps](docs/MEDIA_PIPELINE.md#absolute-source-timestamps), [RTCP exchange](docs/MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange) and [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) are implemented. Cross-machine validation, source-to-playout correlation, actual latency and A/V skew remain open.
+- [ ] **M1-F1** — [Receiver timing](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [absolute source timestamps](docs/MEDIA_PIPELINE.md#absolute-source-timestamps), [RTCP exchange](docs/MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange), [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) and [sampled video capture-to-display timing](docs/MEDIA_PIPELINE.md#video-frame-correlation) are implemented. Cross-machine accuracy, audio playout correlation, A/V skew and CPU under a stated load remain open.
 - [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. Resolve [BUG-034](docs/BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) so the packaged helpers start without the build tree. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
 | Outcome | Existing implementation | Required completion |

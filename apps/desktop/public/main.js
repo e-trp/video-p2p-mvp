@@ -393,6 +393,7 @@ function setCaptureRuntime(session) {
     ["Video Buffer (interval avg)", formatMetricMs(session.viewer_timing?.video_jitter_buffer_ms)],
     ["Audio Buffer (interval avg)", formatMetricMs(session.viewer_timing?.audio_jitter_buffer_ms)],
     ["Video Decode (interval avg)", formatMetricMs(session.viewer_timing?.video_decode_ms)],
+    ["Video Capture to Display (sample, estimated)", formatMetricMs(session.viewer_timing?.video_capture_to_display_ms)],
     ["Video Receive to Display (observed avg, estimated)", formatMetricMs(session.viewer_timing?.video_receive_to_display_ms)],
     ["Sender Clock RTT", formatMetricMs(session.viewer_timing?.clock_sync_rtt_ms)],
     ["Clock Mapping Uncertainty (estimated)", formatMetricMs(session.viewer_timing?.clock_sync_uncertainty_ms)],
