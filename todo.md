@@ -57,7 +57,7 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 ### Desktop Viewer and Recovery
 
 - [x] Desktop host signaling runs independently of Auto Refresh. Real TCP tests cover initial connection and reconnect, and native playback tests exercise a host without diagnostic refresh during negotiation.
-- [x] [Native hidden-viewer regression](docs/GUI_TAURI.md#native-desktop-playback-qa) exercises window restoration on the same connection, moving fixture pixels, sampled video delay and Stop with audio on and off.
+- [x] [Native hidden-viewer regression](docs/GUI_TAURI.md#native-desktop-playback-qa) exercises window restoration on the same connection, moving fixture pixels, sampled video delay and Stop with audio on and off. See the [BUG-035 verification](docs/BUGS.md#bug-035-native-viewer-timing-run-times-out-before-visible-playback).
 - [x] [Initial ICE recovery](docs/VIEWER_PLAYBACK.md#signaling-and-lifecycle) keeps incomplete local answers private, releases stalled peers and cancels pending work on Stop.
 - [x] Receive-only WebView `PeerConnection`: video-element decoding/playback without media crossing Tauri IPC.
 - [x] Muted startup, Enable Sound/Mute Sound, playback/error states, and a separate viewer signaling pump.
