@@ -108,7 +108,7 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 ## PARTIALLY COMPLETED — INCOMPLETE
 
 - [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
-- [ ] **M1-F2** — [Video quality presets](docs/USER_GUIDE.md#video-quality) are wired through the desktop picker, saved preferences, native capture and H.264 worker. The [desktop preference scenario](docs/GUI_TAURI.md#real-tauri-gui-regression-runner) and [live preset checks](docs/QA_CHECKLIST.md#video-quality--manual) still need execution.
+- [ ] **M1-F2** — [Video quality presets](docs/USER_GUIDE.md#video-quality) are wired through the desktop picker, saved preferences, native capture and H.264 worker. Balanced survived a desktop restart. Repeat the [live preset sequence](docs/GUI_TAURI.md#video-preset-changes) at final M1 QA, including Economy and the return to Standard.
 - [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. Resolve [BUG-034](docs/BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) so the packaged helpers start without the build tree. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
 | Outcome | Existing implementation | Required completion |

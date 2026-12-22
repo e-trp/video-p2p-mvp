@@ -250,6 +250,12 @@ class NativeDesktopRunnerTests(unittest.TestCase):
         self.assertFalse((self.root / "cpu.json").exists())
         self.assertFalse((self.root / "measurement-saved").exists())
 
+    def test_video_presets_require_their_own_fixture_lifecycle(self):
+        self.assertTrue(self.arguments("--video-presets").video_presets)
+        for option in ("--source-lifecycle", "--measure-playback", "--hidden-viewer"):
+            with self.subTest(option=option), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.arguments("--video-presets", option)
+
     def test_hidden_start_pairs_host_and_viewer_visibility_checks(self):
         args = self.arguments("--hidden-viewer")
         self.assertEqual(self.run_case(hidden_viewer=args.hidden_viewer),

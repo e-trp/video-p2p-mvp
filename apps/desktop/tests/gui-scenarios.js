@@ -169,6 +169,92 @@
       : displayed === "n/a" && value === null, "Incorrect A/V skew availability or units");
     return { displayed, skewMs: value };
   }
+  async function movingFixturePixels(video) {
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d"); context.drawImage(video, 0, 0);
+    // The white square moves 60–100 points above the bottom. Sample below its path.
+    const pixel = [...context.getImageData(Math.floor(canvas.width * 0.8), Math.floor(canvas.height * 0.9), 1, 1).data];
+    assert(pixel[0] > 140 && pixel[1] > 30 && pixel[1] < 110 && pixel[2] < 80, `Unexpected native fixture pixel: ${pixel}`);
+    const firstFrame = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let changedPixels = 0;
+    await until(async () => {
+      await sleep(200);
+      context.drawImage(video, 0, 0);
+      const nextFrame = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      changedPixels = 0;
+      for (let i = 0; i < firstFrame.length; i += 4) {
+        if (Math.abs(firstFrame[i] - nextFrame[i]) > 40
+          || Math.abs(firstFrame[i + 1] - nextFrame[i + 1]) > 40
+          || Math.abs(firstFrame[i + 2] - nextFrame[i + 2]) > 40) changedPixels++;
+      }
+      return changedPixels > 200;
+    }, "moving native fixture pixels", 5000);
+    return { width: canvas.width, height: canvas.height, pixel, changedPixels };
+  }
+
+  const presetSequence = ["economy", "balanced", "high", "standard"];
+  async function switchVideoPresets() {
+    await checkpointWait("initial-viewer");
+    for (const id of presetSequence) {
+      await check(`Restart native capture with ${id}`, async () => {
+        await focusQaWindow();
+        await click("stop-capture-btn");
+        const stopped = await snapshot();
+        assert(!el("video-preset").disabled && stopped.capture_runtime_status !== "running", "Capture still active");
+        await change("video-preset", id);
+        assert((await snapshot()).video_preset === id, "Preset did not persist");
+        await click("start-capture-btn");
+        await until(async () => {
+          const state = await snapshot();
+          return state.capture_runtime_status === "running"
+            && state.encoded_video_frame_count > stopped.encoded_video_frame_count + 5
+            && state.encoded_audio_packet_count > stopped.encoded_audio_packet_count + 20;
+        }, "fresh publication after preset change");
+        const state = await snapshot();
+        assert(state.video_preset === id && el("video-preset").disabled
+          && state.selected_source_id === config.native_source_id && state.selected_source_audio,
+          "Capture controls changed during restart");
+        return state;
+      });
+      assert(results.at(-1).result === "PASS", "Preset restart failed");
+      await checkpoint(`preset-${id}-host`, true);
+      await checkpointWait(`preset-${id}-viewer`);
+    }
+  }
+
+  async function verifyVideoPresets(analyser, audio) {
+    const peer = peers.at(-1);
+    const generation = (await snapshot()).viewer_generation;
+    const video = el("viewer-video");
+    const { video_presets: presets } = await invoke("project_status");
+    const videoStats = async () => [...(await peer.getStats()).values()].find((stat) =>
+      stat.type === "inbound-rtp" && (stat.kind ?? stat.mediaType) === "video");
+    for (const [index, id] of ["standard", ...presetSequence].entries()) {
+      if (index) await checkpointWait(`preset-${id}-host`);
+      await check(`Verify decoded ${id} video and audio`, async () => {
+        const profile = presets.find((item) => item.id === id);
+        await focusQaWindow();
+        await visibleViewerPlayback(({ width, height }) => height === profile.max_height
+          && width > 100 && width <= profile.max_width);
+        const pixels = await movingFixturePixels(video);
+        const before = await videoStats();
+        await sleep(3000);
+        const after = await videoStats();
+        const seconds = (after.timestamp - before.timestamp) / 1000;
+        const fps = (after.framesDecoded - before.framesDecoded) / seconds;
+        const bitrateBps = (after.bytesReceived - before.bytesReceived) * 8 / seconds;
+        const pcm = decodedAudio(analyser, audio);
+        assert(peer === peers.at(-1) && peer.connectionState === "connected"
+          && (await snapshot()).viewer_generation === generation, "Preset change replaced the peer");
+        assert(pcm.context === "running" && pcm.rms > 0.001, "Preset change lost the tone");
+        assert(after.ssrc === before.ssrc && seconds > 2 && fps > 0 && fps <= profile.fps + 2
+          && Number.isFinite(bitrateBps) && bitrateBps > 0, "Invalid decoded rate: " + JSON.stringify({ before, after }));
+        return { profile, pixels, seconds, fps, bitrateBps, pcm };
+      });
+      await checkpoint(index ? `preset-${id}-viewer` : "initial-viewer", true);
+    }
+  }
   function decodedAudio(analyser, audio) {
     const pcm = new Float32Array(analyser.fftSize);
     analyser.getFloatTimeDomainData(pcm);
@@ -630,6 +716,7 @@
           return (await snapshot()).capture_runtime_status === "running";
         }, "native capture running");
         const state = await snapshot();
+        assert(state.video_preset === "standard", "Wrong default video quality");
         assert(el("video-preset").disabled, "Video quality must be locked during capture");
         assert(state.selected_source_id === config.native_source_id && state.selected_source_audio === config.native_audio,
           "Host did not preserve fixture selection");
@@ -663,6 +750,7 @@
         return { before, after };
       });
       if (config.scenario === "native-host-visibility") await checkpoint("publication-checked", true);
+      if (config.video_presets) await switchVideoPresets();
       if (config.native_alternate_source_id) {
         await checkpointWait("initial-viewer");
         for (const [sourceId, label, published, observed] of [
@@ -738,28 +826,10 @@
           if (hiddenStart) assert(peers.at(-1) === connectedPeer && (await snapshot()).viewer_generation === generation,
             "Restoring visibility replaced the native viewer peer or generation");
           assert(video.muted, "Native viewer did not start muted");
-          const canvas = document.createElement("canvas");
-          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-          const context = canvas.getContext("2d"); context.drawImage(video, 0, 0);
-          const pixel = [...context.getImageData(Math.floor(canvas.width * 0.8), Math.floor(canvas.height * 0.7), 1, 1).data];
-          assert(pixel[0] > 140 && pixel[1] > 30 && pixel[1] < 110 && pixel[2] < 80, `Unexpected native fixture pixel: ${pixel}`);
-          const firstFrame = context.getImageData(0, 0, canvas.width, canvas.height).data;
-          let changedPixels = 0;
-          await until(async () => {
-            await sleep(200);
-            context.drawImage(video, 0, 0);
-            const nextFrame = context.getImageData(0, 0, canvas.width, canvas.height).data;
-            changedPixels = 0;
-            for (let i = 0; i < firstFrame.length; i += 4) {
-              if (Math.abs(firstFrame[i] - nextFrame[i]) > 40
-                || Math.abs(firstFrame[i + 1] - nextFrame[i + 1]) > 40
-                || Math.abs(firstFrame[i + 2] - nextFrame[i + 2]) > 40) changedPixels++;
-            }
-            return changedPixels > 200;
-          }, "moving native fixture pixels", 5000);
+          const pixels = await movingFixturePixels(video);
           if (hiddenStart) await checkpoint("viewer-visible", true);
           mediaReady = true;
-          return { width: canvas.width, height: canvas.height, pixel, changedPixels, state: await snapshot() };
+          return { ...pixels, state: await snapshot() };
         });
         await check(config.native_audio ? "Native audio reaches decoded PCM with viewer polling disabled"
           : "Native audio opt-out retains video without audio", async () => {
@@ -826,6 +896,7 @@
           await check("Native A/V playout skew follows audio selection", () => checkPlayoutSkew(config.native_audio));
           await check("Native playback advances during CPU sampling", () => measurePlayback(analyser, audio));
         }
+        if (config.video_presets) await verifyVideoPresets(analyser, audio);
         if (hiddenStart && mediaReady) await checkpointWait("publication-checked");
         if (config.native_alternate_source_id) {
           assert(mediaReady && audio?.state === "running", "Source lifecycle requires decoded native audio/video");

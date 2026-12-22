@@ -153,6 +153,19 @@ python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 
 Replace both example paths with executable paths and verify each permission context. The [BUG-016 closure](BUGS.md#bug-016-native-capture-fails-when-starting-a-replacement-source) narrows the reproduced failure to two standalone clients at the same executable path. The default keeps that setup as the regression for the catalog isolation fix. Distinct-path controls alone do not establish a repair or verify LaunchServices negotiation (BUG-023). Portable runner tests cover role selection, executable validation, identity evidence and failure cleanup; they do not run capture.
 
+### Video Preset Changes
+
+After the [native QA builds](#native-desktop-playback-qa), use two local clients with the same animated window and tone. Use fresh output directories for each run.
+
+```bash
+node scripts/test-tauri-gui.mjs --scenario preferences
+python3 scripts/test-native-desktop-playback.py --video-presets --output artifacts/native-presets
+```
+
+The first command verifies Balanced across restart. The second runs Standard → Economy → Balanced → High → Standard with Stop Capture and Start Native Capture between profiles. The host checks that the picker locks and the same source and audio resume publication. The viewer checks the same peer and generation, moving pixels at the profile height and fresh decoded tone. Each three-second interval records inbound video payload bitrate and decoded fps from WebRTC counter deltas in `video-presets/viewer.json`. Allow two fps for short-interval decoder variation. Compare bitrate with the target in the report. The low-motion fixture can require much less than the target.
+
+On December 22 the preference scenario passed all ten checks on macOS 27.2.1 arm64. The first live run recorded 1144×720 for Standard and High and 858×540 for Balanced. The Economy color check sampled white at 70% of the image height, inside the moving square's path. The current probe samples below that path. The full sequence remains unverified until final M1 QA.
+
 ### Playback and CPU Measurements
 
 After the [native QA builds](#native-desktop-playback-qa), run the measurement mode on macOS with a fresh output directory. Keep the viewer visible and avoid concurrent builds during sampling.

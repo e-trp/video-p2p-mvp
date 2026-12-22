@@ -195,8 +195,10 @@ def playback_summary(samples):
 
 def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=False,
              viewer_binary=None, host_launcher=None, viewer_launcher=None, hidden_viewer=False,
-             measure_playback=False):
+             measure_playback=False, video_presets=False):
     directory = output / ("source-lifecycle" if lifecycle else "audio-on" if audio else "audio-off")
+    if video_presets:
+        directory = output / "video-presets"
     directory.mkdir()
     stop = directory / "host.stop"
     fixture = fixtures.Fixture(bundles["Tone"], tone, directory, direct=False)
@@ -206,6 +208,7 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
         fixture.ready(probe)
         env = dict(os.environ, VIDEO_P2P_GUI_QA_SIGNALING=signaling,
                    VIDEO_P2P_GUI_QA_NATIVE_SOURCE=fixture.window,
+                   VIDEO_P2P_GUI_QA_PRESETS=str(video_presets).lower(),
                    VIDEO_P2P_GUI_QA_NATIVE_AUDIO=str(audio).lower(),
                    VIDEO_P2P_GUI_QA_STOP_FILE=str(stop))
         if lifecycle:
@@ -245,7 +248,7 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
                         fixture.close()
                         fixture_closed = True
                         (directory / "source-closed").touch()
-                    viewer_code = viewer.wait(timeout=60)
+                    viewer_code = viewer.wait(timeout=100 if video_presets else 60)
             finally:
                 try:
                     if viewer_started:
@@ -259,6 +262,11 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
         for role, data in reports.items():
             for check in data.get("results", []):
                 print(check["result"], directory.name, role, check["name"], flush=True)
+        if video_presets:
+            # Older QA clients ignore the mode and can otherwise pass the default scenario.
+            observed = [check["details"]["profile"]["id"] for check in reports["viewer"].get("results", [])
+                        if "profile" in (check.get("details") or {})]
+            success = success and observed == ["standard", "economy", "balanced", "high", "standard"]
         samples = reports["viewer"].get("playbackSamples", [])
         return {"audio": audio, "source": fixture.window, "success": success, "cpu": cpu,
                 "playback": playback_summary(samples) if measure_playback else None,
@@ -284,6 +292,8 @@ def arguments(argv=None):
                         help="start both clients or just the viewer as new macOS app instances")
     parser.add_argument("--probe", type=Path, default=ROOT / "target/debug/examples/capture_probe")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--video-presets", action="store_true",
+                        help="switch all four presets on one connection with audio enabled")
     parser.add_argument("--measure-playback", action="store_true",
                         help="sample video delay, A/V skew and client process CPU for ten seconds")
     parser.add_argument("--hidden-viewer", action="store_true",
@@ -291,6 +301,8 @@ def arguments(argv=None):
     parser.add_argument("--source-lifecycle", action="store_true",
                         help="switch between distinct sources, restore the original, then close it")
     args = parser.parse_args(argv)
+    if args.video_presets and (args.source_lifecycle or args.hidden_viewer or args.measure_playback):
+        parser.error("--video-presets requires a separate run")
     if sys.platform != "darwin":
         parser.error("requires macOS, a desktop session and Screen Recording permission")
     args.binary = args.binary.resolve()
@@ -341,13 +353,13 @@ def main():
                                     "-Werror", str(ROOT / "scripts/launch-qa-client.m"),
                                     "-framework", "Cocoa", "-o", str(launcher)], check=True)
                 bundles, tone = fixtures.build_fixtures(Path(scratch), output)
-                for audio in ((True,) if args.source_lifecycle else (True, False)):
+                for audio in ((True,) if args.source_lifecycle or args.video_presets else (True, False)):
                     results.append(run_case(args.binary.resolve(), args.probe.resolve(), bundles,
                                             tone, signaling, output, audio, args.source_lifecycle,
                                             args.viewer_binary,
                                             host_launcher=launcher if args.launch_services == "both" else None,
                                             viewer_launcher=launcher, hidden_viewer=args.hidden_viewer,
-                                            measure_playback=args.measure_playback))
+                                            measure_playback=args.measure_playback, video_presets=args.video_presets))
         summary["success"] = all(result["success"] for result in results)
     except Exception as error:
         summary["error"] = str(error)

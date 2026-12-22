@@ -160,6 +160,8 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 
 ### Video Quality — Manual
 
+Use the [local profile sequence](GUI_TAURI.md#video-preset-changes) at final M1 QA for repeatable pixel, tone and rate observations.
+
 - [ ] Start with fresh preferences and verify Standard. With a moving macOS source and connected viewer, confirm that **Video Quality** locks during startup and capture.
 - [ ] Use **Stop Capture** between [profiles](USER_GUIDE.md#video-quality). Keep source, audio and peer unchanged. Restart capture and verify moving decoded video each time, including after switching back to Standard.
 - [ ] Record source and decoded dimensions, frame rate and video bitrate over a stable interval for each profile. Compare with the capture bounds and H.264 targets, allowing for source aspect ratio, even-pixel padding and content-dependent bitrate. Confirm the selected profile survives a restart.
