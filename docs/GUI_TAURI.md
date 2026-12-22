@@ -163,6 +163,8 @@ python3 scripts/test-native-desktop-playback.py --measure-playback --output arti
 
 The runner uses the same moving window, generated tone and direct Tauri clients as the ordinary check. It requires a signed [A/V playout skew](VIEWER_PLAYBACK.md#receiver-timing-measurements) in the audio-on table and `n/a` with audio off. It then records a baseline and ten roughly one-second snapshots with Auto Refresh off. The viewer must stay visible and connected, advance decoded frames and report video delay. With sound included, audio packets must advance and a finite skew must be present. With sound excluded, all skew observations must be absent and audio packets must remain at zero.
 
+The viewer refocuses before the PCM check and measurement. The `nativeAudio` record separates fresh PCM level and audio context state from packet progress. Each audio-on measurement requires nonzero decoded tone and an advancing Web Audio clock. If playback is interrupted, the viewer saves partial samples and `measurementFailure` before the supervisor rejects a short interval.
+
 Each `viewer.json` contains `playbackSamples` with elapsed time, dimensions, frame and audio packet counts, video delay, estimated clock uncertainty and signed skew. Each `cpu.json` contains cumulative process CPU seconds read with macOS `ps` around that interval. The runner divides the increase by monotonic elapsed seconds and multiplies by 100. One fully used core is 100%. The two client PIDs exclude LaunchServices supervisors, the source, signaling, WebKit helpers and OS services. The viewer figure therefore covers only part of the playback cost. Missing PIDs, malformed times, backwards counters or an interval under ten seconds fail the measurement.
 
 Check `summary.json` for the process averages and the count, minimum, median and maximum of available observations. A missing series stays null. Success requires the media and cleanup checks as well. This is a local debug measurement with muted output. Verify independent timing across machines and physical devices separately.
@@ -173,6 +175,15 @@ On December 21, 2026, the initial measurement on an Apple M2 with macOS 27.2.1 u
 | --- | --- | --- | --- | --- | --- | --- |
 | On | 10.51 s | 303 | 27.8 ms | −3 ms (−10 to +21 ms) | 13.0% | 3.5% |
 | Off | 10.51 s | 302 | 22.6 ms | unavailable | 10.3% | 3.7% |
+
+Two December 22 repeats on macOS 27.2.1 arm64 used the same local setup with Standard and the additional PCM checks. All four sessions passed media and Stop checks. Each series has 11 observations. Skew was absent throughout opt-out. The spread between audio-on runs warrants an independent reference before interpreting the estimates as physical delay.
+
+| Run / audio | CPU interval | Decoded frame increase | Median video delay | Median skew (range) | Median clock uncertainty | Host CPU | Viewer CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 / on | 10.54 s | 305 | 162.1 ms | +65 ms (−106 to +95 ms) | 2.21 ms | 10.0% | 2.9% |
+| 1 / off | 10.63 s | 305 | 28.0 ms | n/a | 2.71 ms | 10.4% | 4.0% |
+| 2 / on | 10.63 s | 308 | 28.0 ms | −31 ms (−57 to −27 ms) | 2.04 ms | 13.1% | 3.8% |
+| 2 / off | 10.58 s | 306 | 28.3 ms | n/a | 3.03 ms | 10.3% | 3.6% |
 
 ### LaunchServices Client Comparison
 

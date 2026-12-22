@@ -169,7 +169,14 @@
       : displayed === "n/a" && value === null, "Incorrect A/V skew availability or units");
     return { displayed, skewMs: value };
   }
-  async function measurePlayback() {
+  function decodedAudio(analyser, audio) {
+    const pcm = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(pcm);
+    return { rms: Math.sqrt(pcm.reduce((sum, value) => sum + value * value, 0) / pcm.length),
+      context: audio.state, audioTime: audio.currentTime };
+  }
+  async function measurePlayback(analyser, audio) {
+    await focusQaWindow();
     await checkpoint("measurement-ready", true);
     await checkpointWait("measurement-start");
     const samples = evidence.playbackSamples = [];
@@ -182,12 +189,19 @@
         const video = el("viewer-video");
         const timing = state.viewer_timing;
         samples.push({ elapsedMs: performance.now() - start, width: video.videoWidth, height: video.videoHeight,
+          visibility: document.visibilityState, paused: video.paused, connection: peer.connectionState,
+          pcm: config.native_audio ? decodedAudio(analyser, audio) : null,
           frames: state.decoded_video_frame_count, audioPackets: state.received_audio_packet_count,
           videoMs: timing.video_capture_to_display_ms, skewMs: timing.av_playout_skew_ms,
           uncertaintyMs: timing.clock_sync_uncertainty_ms });
         assert(peers.at(-1) === peer && peer.connectionState === "connected" && !video.paused
           && document.visibilityState === "visible", "Playback interrupted during measurement");
       }
+    } catch (error) {
+      // The supervisor rejects short intervals immediately. Save the cause before signalling it.
+      evidence.measurementFailure = { error: String(error), observation: await observePlayback() };
+      await persist();
+      throw error;
     } finally {
       await checkpoint("measurement-end", true);
       await checkpointWait("measurement-saved");
@@ -196,6 +210,8 @@
     assert(last.frames > first.frames && samples.some((sample) => Number.isFinite(sample.videoMs)),
       "Missing video progress or capture-to-display samples");
     if (config.native_audio) {
+      assert(samples.every(({ pcm }, i) => pcm.context === "running" && pcm.rms > 0.001
+        && (!i || pcm.audioTime > samples[i - 1].pcm.audioTime)), "Missing fresh tone during CPU sampling");
       assert(last.audioPackets > first.audioPackets && samples.some((sample) => Number.isFinite(sample.skewMs)),
         "Missing audio progress or playout skew");
     } else {
@@ -748,6 +764,7 @@
         await check(config.native_audio ? "Native audio reaches decoded PCM with viewer polling disabled"
           : "Native audio opt-out retains video without audio", async () => {
           assert(mediaReady, "Native video prerequisite failed");
+          await focusQaWindow();
           const before = await snapshot();
           let peak = 0;
           let rms = 0;
@@ -771,10 +788,11 @@
           if (config.native_audio) {
             // Some WebKitGTK engines omit totalSamplesReceived. Verify fresh decoded PCM
             // and advancing RTP on every engine instead of requiring an optional statistic.
-            const pcm = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(pcm);
-            const freshRms = Math.sqrt(pcm.reduce((sum, value) => sum + value * value, 0) / pcm.length);
-            assert(freshRms > 0.001 && after.received_audio_packet_count > before.received_audio_packet_count,
-              "Native audio packets or fresh decoded PCM stalled");
+            const fresh = decodedAudio(analyser, audio);
+            const packets = after.received_audio_packet_count - before.received_audio_packet_count;
+            evidence.nativeAudio = { initialRms: rms, fresh, packets, visibility: document.visibilityState };
+            assert(packets > 0, "Native audio packets stalled");
+            assert(fresh.context === "running" && fresh.rms > 0.001, "Fresh decoded PCM is silent or suspended");
           }
           else assert(after.received_audio_sample_count === 0 && after.received_audio_packet_count === 0, "Audio opt-out reached the viewer");
           return { peak, rms, audioContext: audio?.state, before, after, outputGain: 0 };
@@ -806,7 +824,7 @@
         });
         if (config.measure_playback && mediaReady) {
           await check("Native A/V playout skew follows audio selection", () => checkPlayoutSkew(config.native_audio));
-          await check("Native playback advances during CPU sampling", measurePlayback);
+          await check("Native playback advances during CPU sampling", () => measurePlayback(analyser, audio));
         }
         if (hiddenStart && mediaReady) await checkpointWait("publication-checked");
         if (config.native_alternate_source_id) {

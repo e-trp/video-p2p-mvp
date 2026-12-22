@@ -24,7 +24,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | [BUG-032](#bug-032-chrome-clock-probe-omits-rtcp-rtt-after-measurements) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Clock-probe failure; cause unknown | Correlate browser statistics history with host RTCP exchanges on reproduction |
 | [BUG-033](#bug-033-tauri-sender-clock-calibration-timeout) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Tauri calibration timeout | Verify convergence with retained exchange history if the timeout recurs |
 | [BUG-036](#bug-036-low-native-video-publication-during-hidden-viewer-startup) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native startup or fixture behavior | Compare source updates, capture and publication while the viewer is hidden |
-| [BUG-037](#bug-037-native-playback-measurement-ends-early) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | OPEN | Native QA measurement interrupted | Check fresh PCM and viewer continuity at the next scheduled media verification |
+| [BUG-037](#bug-037-native-playback-measurement-ends-early) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native QA measurement interrupted | Compare partial samples and visibility on recurrence |
 
 ### BUG-028: Debian Viewer Cannot Create a WebRTC Peer
 
@@ -87,9 +87,10 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 
 ### BUG-037: Native Playback Measurement Ends Early
 
-- **Scope** — P2, OPEN, M1-F1, macOS 27.2.1 arm64, `0.1.0` on December 21. Run the [native measurement](GUI_TAURI.md#playback-and-cpu-measurements) with a visible viewer, animated window and 440 Hz tone.
+- **Scope** — P2, INVESTIGATING, M1-F1, macOS 27.2.1 arm64, `0.1.0` on December 21. Run the [native measurement](GUI_TAURI.md#playback-and-cpu-measurements) with a visible viewer, animated window and 440 Hz tone.
 - **Evidence** — The first audio-on and audio-off cases completed. On a second run with the same debug client, the audio-on check failed its fresh PCM or advancing audio packet assertion. The skew row appeared, but the measurement end marker followed the start by about 4.25 seconds. The runner correctly declined to report a ten-second CPU result. The second audio-off case did not run.
-- **Uncertainty and closure** — The report does not distinguish missing PCM from stalled packets or establish why the measurement ended early. At the next planned native QA session, record both audio observations and the viewer state on interruption. Determine the cause and verify continuous decoding, full measurement intervals and cleanup in both audio modes. No product failure is established.
+- **December 22** — The original audio failure snapshot had a hidden document, an unfocused native window and a connected peer. The later CPU interruption lacked a snapshot. The runner now refocuses before each check, records fresh PCM and packet progress separately and saves interrupted viewer state before the CPU supervisor exits. Two [measurement runs](GUI_TAURI.md#playback-and-cpu-measurements) passed both audio modes with 11 observations each and clean Stop.
+- **Uncertainty and closure** — A hidden document during the earlier audio check does not establish why CPU sampling ended early. Compare partial samples, visibility and context state on recurrence. Determine the cause and verify continuous decoding, full measurement intervals and cleanup in both audio modes. No product failure is established.
 
 ## Closed Issues
 
