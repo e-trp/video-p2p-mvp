@@ -33,6 +33,8 @@ If discovery fails after a runtime catalog was obtained, the GUI shows `cachedru
 
 **Video Quality** uses the [profiles](USER_GUIDE.md#video-quality) returned by `project_status`. The `set_video_preset` command accepts a preset ID. Starting or running capture locks the picker, and the backend rejects changes until capture stops. An unknown ID or a failed save leaves the previous profile selected. Changing profiles discards a stopped worker so the next start uses matching capture and encoder settings.
 
+**Audio Source** offers Follow video source and eligible applications on macOS 13+. The optional `audio_application_id` argument to `select_capture_source` selects a separate application. An omitted or null value uses the video source. Include Audio off overrides either route. Both pickers retain their options during menu interaction. The prototype stops before starting capture if the selection command fails. See [audio behavior and restart defaults](USER_GUIDE.md#audio-source).
+
 Source/audio changes stop active capture; Start Native Capture starts the new selection. Reconnect rebuilds the current role but does not restart host capture automatically. The [host signaling worker](ARCHITECTURE.md) and viewer signaling pump run even when Auto Refresh is disabled before joining.
 
 Auto Refresh preserves source options while the picker has focus or its native popup is open (`:open`, when supported), including Accessibility opening without DOM focus. The open menu keeps the same source IDs and ordering. The latest catalog is applied after interaction ends; unchanged catalogs retain their option nodes. Selection uses the displayed source/audio values immediately. An older in-flight refresh cannot overwrite a user action, and source/audio controls are disabled until that action finishes. A source that disappears before selection is reported as unavailable, with guidance to refresh and choose again. See [BUG-011 closure](BUGS.md#bug-011-source-menu-selection-mismatch-during-live-gui-automation).
@@ -49,7 +51,7 @@ Auto Refresh preserves source options while the picker has focus or its native p
 ## Not Yet Completed
 
 - Invite-code/link generation and authenticated room access; current pairing uses a manually entered room string.
-- Audio routing controls and native playback verification across video presets.
+- Verify native playback with a separate audio application and complete the live video preset sequence.
 - Actual macOS permission/source/audio and packaged playback QA.
 - Linux portal source-selection/capture flow and Linux WebView playback QA.
 - Signed and notarized macOS release validation and Debian installer acceptance.

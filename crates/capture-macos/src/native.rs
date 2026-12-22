@@ -158,6 +158,9 @@ mod ffi {
             identifier: u32,
             display: u32,
             audio: bool,
+            separate_audio: bool,
+            audio_pid: u32,
+            audio_display: u32,
             fps: u32,
             width: u32,
             height: u32,
@@ -169,12 +172,27 @@ mod ffi {
     #[derive(Default)]
     pub(crate) struct ScreenCaptureKitBridge {
         handle: Option<NonNull<c_void>>,
+        audio_application: Option<NativeTarget>,
         source_id: Option<String>,
     }
-    // The opaque handle owns a serial dispatch queue. All C entry points synchronize with it.
+    // SAFETY: The bridge uniquely owns the retained handle. Poll and destruction
+    // synchronize with both streams on one serial queue. Callbacks borrow Rust
+    // state only during poll, and no thread-affine Rust references are retained.
     unsafe impl Send for ScreenCaptureKitBridge {}
 
     impl ScreenCaptureKitBridge {
+        pub(crate) fn with_application_audio(id: &str) -> CaptureStreamResult<Self> {
+            let app = NativeTarget::parse(id, CaptureSourceKind::Application)?;
+            if app.identifier > i32::MAX as u32 || app.identifier == std::process::id() {
+                return Err(CaptureStreamError::new("Invalid audio application process"));
+            }
+            Ok(Self {
+                audio_application: Some(app),
+                handle: None,
+                source_id: None,
+            })
+        }
+
         fn close(&mut self) {
             if let Some(handle) = self.handle.take() {
                 // SAFETY: this is the unique retained handle returned by start; destroy consumes it once.
@@ -196,13 +214,19 @@ mod ffi {
         ) -> CaptureStreamResult<Vec<CaptureStreamEvent>> {
             self.close();
             let target = NativeTarget::parse(&settings.source_id, settings.source_kind)?;
-            // SAFETY: scalar settings only. No Rust data is passed into asynchronous native work.
+            let audio_app = self.audio_application.filter(|_| settings.include_audio);
+            // SAFETY: only validated scalar values cross the ABI. Native startup
+            // copies them before returning its uniquely owned retained handle.
+            // No Rust data is passed into asynchronous native work.
             self.handle = NonNull::new(unsafe {
                 vpp_sck_start(
                     target.kind,
                     target.identifier,
                     target.display,
                     settings.include_audio,
+                    audio_app.is_some(),
+                    audio_app.map_or(0, |app| app.identifier),
+                    audio_app.map_or(0, |app| app.display),
                     settings.target_fps,
                     settings.max_width,
                     settings.max_height,
@@ -218,8 +242,14 @@ mod ffi {
                 source_id: self.source_id.clone(),
                 status: CaptureStreamStatus::Starting,
                 message: Some(
-                    "ScreenCaptureKit native capture is starting with BGRA video and PCM audio"
-                        .to_string(),
+                    match (settings.include_audio, audio_app) {
+                        (false, _) => "ScreenCaptureKit is starting video without audio",
+                        (true, Some(_)) => {
+                            "ScreenCaptureKit is starting video and separate application audio"
+                        }
+                        (true, None) => "ScreenCaptureKit is starting video and source audio",
+                    }
+                    .to_string(),
                 ),
             }])
         }

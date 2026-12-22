@@ -158,6 +158,15 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 - [ ] Save non-default room/signaling/ICE/source/audio/Video Quality/Auto Refresh settings; restart and verify restoration from `session.conf`.
 - [ ] Verify Reset reloads preferences rather than deleting them. Test fresh defaults using an isolated config directory.
 
+### Application Audio Routing
+
+At final M1 QA use two clients on one Mac and two independent test applications with distinguishable audio. Keep sensitive content out of the sources.
+
+- [ ] With Follow video source, verify moving video and the owning application's signal. Select the second application for audio. Confirm capture stops. Restart on the same connection and verify the original video and only the second signal. Repeat with a silent second application and the first still playing.
+- [ ] Disable Include Audio and restart. Verify moving video and no new encoded or received audio. Restore source audio and verify the original signal returns.
+- [ ] Select separate audio again. Close its application, refresh and check that capture stops and audio clears. Reject a stale choice. Verify Reset and relaunch restore audio off. Check that the normal source-following choice still persists.
+- [ ] Verify missing permission, unsupported sources, startup failure and Stop during startup. Check that both streams stop without late samples, lingering recording indicators or a switch to display audio.
+
 ### Video Quality — Manual
 
 Use the [local profile sequence](GUI_TAURI.md#video-preset-changes) at final M1 QA for repeatable pixel, tone and rate observations.

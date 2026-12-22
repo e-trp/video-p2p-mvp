@@ -64,7 +64,21 @@ Auto Refresh preserves the source menu during selection. If a selected source ha
 
 Changing **Available Source** or **Include Audio** applies selection immediately and stops active capture. Click **Start Native Capture** for the new selection. **Stop Capture** leaves the peer session available. **Poll Capture** updates diagnostics; it does not drive the media worker.
 
-Stereo Opus defaults to 64 kbit/s. Audio routing and microphone capture are unavailable. Audio availability and application filtering need real testing. See [macOS capture](MACOS_CAPTURE.md).
+### Audio Source
+
+On macOS 13 or later, select a video source and enable **Include Audio**. Choose **Audio Source** before starting capture.
+
+| Choice | What the host sends |
+| --- | --- |
+| Follow video source (default) | A window or application can include sound from other windows of the same application. A display can include system audio. |
+| A specific application | Keep the selected video. Capture audio from the chosen application using its own macOS filter. The capturing process is excluded. |
+| Include Audio unchecked | Video only. The application choice clears. |
+
+For example, select a document window as video and a music player under **Audio Source**. Changing the route stops capture. Click **Start Native Capture** to resume on the same connection. Changing video while a separate application is selected turns audio off in the picker. If the application disappears, a successful catalog refresh stops capture and turns audio off. Check both choices before restarting.
+
+The separate application choice lasts until you change it, turn audio off, reset or quit. Reset and restart restore video with audio off because process IDs can be reused. **Follow video source** keeps the usual saved Include Audio preference.
+
+The picker needs a live macOS catalog, recording access and an eligible application. Microphones and speaker selection are outside this control. Stereo Opus defaults to 64 kbit/s. The separate route still needs [live validation](QA_CHECKLIST.md#application-audio-routing). Use dedicated test content until isolation is verified.
 
 ### Video Quality
 

@@ -15,6 +15,7 @@ let videoPresets = [];
 let displayedCaptureCatalog = null;
 let pendingCaptureCatalog = null;
 let sourceOptionsHtml = null;
+let audioOptionsHtml = null;
 const viewerPlayer = new ViewerPlayer({
   video: document.getElementById("viewer-video"),
   invoke: (command, args) => invokeWithTimeout(command, args, userActionTimeoutMs),
@@ -141,6 +142,7 @@ function setActionBusy(isBusy, message = null) {
   if (isBusy) {
     document.getElementById("video-preset").disabled = true;
     document.getElementById("source-audio").disabled = true;
+    document.getElementById("audio-source").disabled = true;
   } else if (displayedCaptureCatalog) {
     syncCaptureAudioState(displayedCaptureCatalog);
   }
@@ -404,6 +406,7 @@ function setCaptureRuntime(session) {
     ["Permission", session.capture_permission_state ?? "unknown"],
     ["Selected", session.source_label ?? session.selected_source_id ?? "n/a"],
     ["Audio", session.selected_source_audio ? "enabled" : "disabled"],
+    ["Audio Source", session.selected_source_audio ? session.audio_application_id ?? "Follow video source" : "Off"],
     ["Captured Video", session.captured_video_frame_count ?? 0],
     ["Captured Audio", session.captured_audio_buffer_count ?? 0],
     ["Encoded H.264", session.encoded_video_frame_count ?? 0],
@@ -448,9 +451,11 @@ function setCaptureCatalog(catalog) {
 function syncCapturePicker() {
   const picker = document.getElementById("source-picker");
   // Accessibility can open the native popup without focusing the DOM element.
-  const popupOpen = CSS.supports("selector(select:open)") && picker.matches(":open");
+  const audioPicker = document.getElementById("audio-source");
+  const interacting = [picker, audioPicker].some((menu) => document.activeElement === menu
+    || (CSS.supports("selector(select:open)") && menu.matches(":open")));
   // A native popup retains option indices; preserve its catalog throughout interaction.
-  if (actionInFlight || document.activeElement === picker || popupOpen || !pendingCaptureCatalog) {
+  if (actionInFlight || interacting || !pendingCaptureCatalog) {
     return;
   }
   const catalog = pendingCaptureCatalog;
@@ -464,6 +469,14 @@ function syncCapturePicker() {
   if (sourceOptionsHtml !== optionsHtml) {
     picker.innerHTML = optionsHtml;
     sourceOptionsHtml = optionsHtml;
+  }
+
+  const audioOptions = ['<option value="">Follow video source</option>', ...catalog.sources
+    .filter((source) => source.kind === "application" && source.has_audio && source.id.startsWith("macos-application-"))
+    .map((source) => `<option value="${escapeHtml(source.id)}">${escapeHtml(source.label)} (${escapeHtml(source.id)})</option>`)].join("");
+  if (audioOptionsHtml !== audioOptions) {
+    audioPicker.innerHTML = audioOptions;
+    audioOptionsHtml = audioOptions;
   }
 
   if (catalog.selected_source_id) {
@@ -525,12 +538,25 @@ function syncCaptureAudioState(catalog) {
   const audioToggle = document.getElementById("source-audio");
   const selected = catalog.sources.find((source) => source.id === picker.value);
 
-  audioToggle.disabled = !selected || !selected.has_audio;
-  if (catalog.selected_source_id === picker.value) {
-    audioToggle.checked = Boolean(catalog.selected_source_audio);
-  } else {
-    audioToggle.checked = Boolean(selected?.has_audio);
-  }
+  const audioPicker = document.getElementById("audio-source");
+  const sameSource = catalog.selected_source_id === picker.value;
+  const native = selected?.id.startsWith("macos-");
+  audioToggle.disabled = !selected?.has_audio;
+  audioToggle.checked = Boolean(selected?.has_audio && (sameSource
+    ? catalog.selected_source_audio : !catalog.audio_application_id));
+  audioPicker.value = sameSource && audioToggle.checked ? catalog.audio_application_id ?? "" : "";
+  audioPicker.disabled = !audioToggle.checked || !native || catalog.origin !== "runtime"
+    || catalog.permission_state !== "granted" || audioPicker.options.length < 2;
+  let info;
+  if (!native) info = "Native audio routing requires a macOS source and Screen Recording access.";
+  else if (!selected.has_audio) info = "Audio is unavailable for this source. Capture requires macOS 13 or later for sound.";
+  else if (!audioToggle.checked) info = "Video only. Enable Include Audio to choose an audio source.";
+  else if (catalog.origin !== "runtime" || catalog.permission_state !== "granted") info = "Refresh the source list to verify recording access.";
+  else if (audioPicker.selectedIndex < 0) info = "The audio application is unavailable. Refresh and select a source.";
+  else if (audioPicker.value) info = "Only this application's audio is shared. Reset or restart turns audio off.";
+  else if (selected.kind === "display") info = "Display capture can share system audio. Choose an application to limit sound.";
+  else info = "Sound can include other windows of the same application.";
+  setText("audio-source-info", info);
 }
 
 function syncReconnectControl(session) {
@@ -852,6 +878,7 @@ async function performRefresh() {
     setCaptureCatalog({
       ...displayedCaptureCatalog,
       selected_source_id: lastSession ? lastSession.selected_source_id : displayedCaptureCatalog.selected_source_id,
+      audio_application_id: lastSession ? lastSession.audio_application_id : displayedCaptureCatalog.audio_application_id,
       selected_source_audio: lastSession ? lastSession.selected_source_audio : displayedCaptureCatalog.selected_source_audio,
       notes: [...new Set([...(displayedCaptureCatalog.notes ?? []), note])],
     });
@@ -969,7 +996,8 @@ async function startHostPrototype() {
     return;
   }
 
-  await applySelectedSource();
+  const selection = await applySelectedSource();
+  if (!selection?.ok) return;
   const captureResult = await runCommand("start_capture_stream");
   if (captureResult?.ok) {
     const status = captureResult.session?.capture_runtime_status;
@@ -1008,7 +1036,21 @@ async function applySelectedSource() {
     return;
   }
 
-  await runCommand("select_capture_source", { source_id, include_audio });
+  const audioPicker = document.getElementById("audio-source");
+  if (include_audio && audioPicker.selectedIndex < 0) {
+    setCommandResult("Audio application unavailable. Refresh and select a source.", "bad");
+    return null;
+  }
+  const audio_application_id = include_audio && audioPicker.value ? audioPicker.value : null;
+  const result = await runCommand("select_capture_source", { source_id, include_audio, audio_application_id });
+  // Keep the confirmed route while the post-action catalog refresh is pending.
+  if (result?.session && displayedCaptureCatalog) {
+    const { selected_source_id, selected_source_audio, audio_application_id: application } = result.session;
+    displayedCaptureCatalog = {
+      ...displayedCaptureCatalog, selected_source_id, selected_source_audio, audio_application_id: application,
+    };
+  }
+  return result;
 }
 
 async function load() {
@@ -1080,6 +1122,10 @@ async function load() {
   document.getElementById("video-preset").addEventListener("change", (event) => {
     const preset = event.target.value;
     void runUserAction("Saving video quality...", () => runCommand("set_video_preset", { preset }));
+  });
+  document.getElementById("audio-source").addEventListener("blur", syncCapturePicker);
+  document.getElementById("audio-source").addEventListener("change", () => {
+    void runUserAction("Selecting application audio...", applySelectedSource);
   });
   document.getElementById("source-picker").addEventListener("blur", () => {
     syncCapturePicker();

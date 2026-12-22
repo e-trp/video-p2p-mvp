@@ -41,6 +41,22 @@ pub fn current_capture_catalog() -> CaptureCatalogSnapshot {
     }
 }
 
+pub(crate) fn routed_capture_runtime(
+    application_id: Option<&str>,
+) -> Result<Box<dyn CaptureStreamRuntime + Send>, String> {
+    if let Some(id) = application_id {
+        #[cfg(target_os = "macos")]
+        return capture_macos::runtime_with_application_audio(id)
+            .map(|runtime| Box::new(runtime) as Box<dyn CaptureStreamRuntime + Send>)
+            .map_err(|error| error.to_string());
+        #[cfg(not(target_os = "macos"))]
+        return Err(format!(
+            "Application audio is unavailable on this platform: {id}"
+        ));
+    }
+    new_capture_runtime().ok_or_else(|| "native capture runtime is unavailable".to_string())
+}
+
 pub fn new_capture_runtime() -> Option<Box<dyn CaptureStreamRuntime + Send>> {
     cfg_if::cfg_if! {
         if #[cfg(target_os = "macos")] {

@@ -171,6 +171,13 @@
               <input id="source-audio" type="checkbox" checked />
               <span>Include Audio</span>
             </label>
+            <label>
+              <span>Audio Source</span>
+              <select id="audio-source" aria-describedby="audio-source-info" disabled>
+                <option value="">Follow video source</option>
+              </select>
+              <small id="audio-source-info" aria-live="polite">Application audio requires macOS 13 or later.</small>
+            </label>
           </form>
           <dl id="capture-catalog">
             <div><dt>Backend</dt><dd>loading...</dd></div>

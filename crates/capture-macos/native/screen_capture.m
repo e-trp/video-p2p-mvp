@@ -115,7 +115,8 @@ static void emit_catalog(NSArray *windows, const VPPDisplay *displays, uint32_t 
             NSString *app = catalog_string(window, kCGWindowOwnerName);
             identifier = [NSString stringWithFormat:@"macos-application-%d-%u", owner.intValue, displays[i].identifier];
             label = [NSString stringWithFormat:@"All windows on display %u", displays[i].identifier];
-            callback(context, 1, identifier.UTF8String, label.UTF8String, app.UTF8String, audio);
+            callback(context, 1, identifier.UTF8String, label.UTF8String, app.UTF8String,
+                     audio && owner.intValue != NSProcessInfo.processInfo.processIdentifier);
         }
     }
 }
@@ -163,6 +164,8 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
 @interface VPPCapture : NSObject <SCStreamOutput, SCStreamDelegate>
 @property(nonatomic, strong) dispatch_queue_t queue;
 @property(nonatomic, strong) SCStream *stream;
+@property(nonatomic, strong) SCStream *audioStream;
+@property NSUInteger pendingStarts;
 @property(nonatomic, strong) NSMutableArray<VPPPacket *> *packets;
 @property BOOL active, running;
 @end
@@ -188,6 +191,23 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
     [self.packets removeAllObjects];
     [self enqueue:3 data:[message dataUsingEncoding:NSUTF8StringEncoding] a:0 b:0 c:0 timing:(VPPTime){0}];
     [self.stream stopCaptureWithCompletionHandler:nil];
+    [self.audioStream stopCaptureWithCompletionHandler:nil];
+}
+- (void)startStream:(SCStream *)stream {
+    [stream startCaptureWithCompletionHandler:^(NSError *failure) {
+        dispatch_async(self.queue, ^{
+            // Stop can win the race with either asynchronous start. Keep the
+            // actual stream alive until its completion can stop it in that case.
+            if (!self.active) { [stream stopCaptureWithCompletionHandler:nil]; return; }
+            if (failure) { [self fail:failure.localizedDescription]; return; }
+            self.pendingStarts -= 1;
+            if (self.pendingStarts != 0) return;
+            self.running = YES;
+            VPPPacket *started = [VPPPacket new];
+            started.type = 0; started.data = [NSData data];
+            [self.packets insertObject:started atIndex:0];
+        });
+    }];
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
     (void)stream;
@@ -195,7 +215,11 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
 }
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample
                ofType:(SCStreamOutputType)type {
-    (void)stream;
+    if (!self.active) return;
+    if (type == SCStreamOutputTypeScreen && stream != self.stream) return;
+    if (@available(macOS 13.0, *)) {
+        if (type == SCStreamOutputTypeAudio && stream != (self.audioStream ?: self.stream)) return;
+    }
     [self consumeSampleBuffer:sample ofType:type];
 }
 - (void)consumeSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
@@ -276,8 +300,20 @@ int vpp_sck_catalog(VPPSourceCallback callback, void *context, char *error, size
 }
 @end
 
+static SCContentFilter *application_filter(SCShareableContent *content, uint32_t pid, uint32_t displayID) {
+    for (SCDisplay *display in content.displays) {
+        if (display.displayID != displayID) continue;
+        for (SCRunningApplication *app in content.applications) {
+            if ((uint32_t)app.processID == pid)
+                return [[SCContentFilter alloc] initWithDisplay:display includingApplications:@[app] exceptingWindows:@[]];
+        }
+    }
+    return nil;
+}
+
 void *vpp_sck_start(uint32_t kind, uint32_t identifier, uint32_t displayID,
-                    bool audio, uint32_t fps, uint32_t width, uint32_t height) {
+                    bool audio, bool separateAudio, uint32_t audioPID, uint32_t audioDisplayID,
+                    uint32_t fps, uint32_t width, uint32_t height) {
     @autoreleasepool {
         VPPCapture *capture = [VPPCapture new];
         capture.queue = dispatch_queue_create("dev.videop2p.capture", DISPATCH_QUEUE_SERIAL);
@@ -308,10 +344,7 @@ void *vpp_sck_start(uint32_t kind, uint32_t identifier, uint32_t displayID,
                             if (display.displayID != (kind == 2 ? identifier : displayID)) continue;
                             sourceSize = display.frame.size;
                             if (kind == 2) filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
-                            else for (SCRunningApplication *app in content.applications) {
-                                if ((uint32_t)app.processID == identifier)
-                                    filter = [[SCContentFilter alloc] initWithDisplay:display includingApplications:@[app] exceptingWindows:@[]];
-                            }
+                            else filter = application_filter(content, identifier, displayID);
                             break;
                         }
                     }
@@ -327,7 +360,7 @@ void *vpp_sck_start(uint32_t kind, uint32_t identifier, uint32_t displayID,
                     config.queueDepth = 3;
                     config.showsCursor = YES;
                     if (@available(macOS 13.0, *)) {
-                        config.capturesAudio = audio;
+                        config.capturesAudio = audio && !separateAudio;
                         config.sampleRate = 48000;
                         config.channelCount = 2;
                         config.excludesCurrentProcessAudio = YES;
@@ -339,22 +372,34 @@ void *vpp_sck_start(uint32_t kind, uint32_t identifier, uint32_t displayID,
                         [capture fail:outputError.localizedDescription ?: @"Cannot attach video output"]; return;
                     }
                     if (@available(macOS 13.0, *)) {
-                        if (audio && ![capture.stream addStreamOutput:capture type:SCStreamOutputTypeAudio
+                        if (audio && separateAudio) {
+                            SCContentFilter *audioFilter = application_filter(content, audioPID, audioDisplayID);
+                            if (!audioFilter) {
+                                [capture fail:@"Audio application unavailable. Refresh and choose another source."];
+                                return;
+                            }
+                            SCStreamConfiguration *sound = [SCStreamConfiguration new];
+                            sound.capturesAudio = YES;
+                            sound.excludesCurrentProcessAudio = YES;
+                            sound.sampleRate = 48000;
+                            sound.channelCount = 2;
+                            // Only the primary stream has a video output.
+                            capture.audioStream = [[SCStream alloc] initWithFilter:audioFilter configuration:sound delegate:capture];
+                            if (!capture.audioStream) {
+                                [capture fail:@"Cannot create application audio stream"]; return;
+                            }
+                        }
+                        SCStream *audioSource = capture.audioStream ?: capture.stream;
+                        if (audio && ![audioSource addStreamOutput:capture type:SCStreamOutputTypeAudio
                                 sampleHandlerQueue:capture.queue error:&outputError]) {
                             [capture fail:outputError.localizedDescription ?: @"Cannot attach audio output"]; return;
                         }
+                    } else if (audio) {
+                        [capture fail:@"Capturing audio requires macOS 13 or later"]; return;
                     }
-                    [capture.stream startCaptureWithCompletionHandler:^(NSError *failure) {
-                        dispatch_async(capture.queue, ^{
-                            if (!capture.active) { [capture.stream stopCaptureWithCompletionHandler:nil]; return; }
-                            if (failure) { [capture fail:failure.localizedDescription]; return; }
-                            capture.running = YES;
-                            // A Started event precedes any queued samples on the first poll.
-                            VPPPacket *started = [VPPPacket new];
-                            started.type = 0; started.data = [NSData data];
-                            [capture.packets insertObject:started atIndex:0];
-                        });
-                    }];
+                    capture.pendingStarts = capture.audioStream ? 2 : 1;
+                    [capture startStream:capture.stream];
+                    if (capture.audioStream) [capture startStream:capture.audioStream];
                 });
             }];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), capture.queue, ^{
@@ -392,7 +437,9 @@ void vpp_sck_destroy(void *handle) {
             NSError *error = nil;
             [capture.stream removeStreamOutput:capture type:SCStreamOutputTypeScreen error:&error];
             if (@available(macOS 13.0, *))
-                [capture.stream removeStreamOutput:capture type:SCStreamOutputTypeAudio error:&error];
+                [(capture.audioStream ?: capture.stream) removeStreamOutput:capture type:SCStreamOutputTypeAudio error:&error];
+            [capture.audioStream stopCaptureWithCompletionHandler:nil];
+            capture.audioStream = nil;
             [capture.stream stopCaptureWithCompletionHandler:nil];
             capture.stream = nil;
         });

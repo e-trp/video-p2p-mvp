@@ -109,13 +109,14 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 
 - [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
 - [ ] **M1-F2** — [Video quality presets](docs/USER_GUIDE.md#video-quality) are wired through the desktop picker, saved preferences, native capture and H.264 worker. Balanced survived a desktop restart. Repeat the [live preset sequence](docs/GUI_TAURI.md#video-preset-changes) at final M1 QA, including Economy and the return to Standard.
+- [ ] **M1-F3** — [Audio Source](docs/USER_GUIDE.md#audio-source) supports following the video or routing a separate macOS application. Include Audio off overrides both. The implementation is built. [Isolation, lifecycle and restart checks](docs/QA_CHECKLIST.md#application-audio-routing) remain for final M1 QA.
 - [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. Resolve [BUG-034](docs/BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) so the packaged helpers start without the build tree. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
 | Outcome | Existing implementation | Required completion |
 | --- | --- | --- |
 | macOS end-to-end streaming | Native capture, codecs, worker, viewer, and synthetic playback | Manual window playback, audible devices, broader source coverage and release-bundle verification |
 | Cross-platform capture/playback | Shared contracts, macOS backend, Linux metadata/scaffold | Linux media backend/encoder and WebView QA (M3/M4) |
-| Production GUI | Source/session/media controls and diagnostics | Media settings (M1), invite UX (M5), and platform QA |
+| Production GUI | Source/session/media controls and diagnostics | Media settings QA (M1), invite UX (M5), and platform QA |
 | Backpressure/weak-network handling | Bounded queues, latest-only diagnostics, write timeout, keyframe recovery | Network-aware pacing/drop policy and adaptive bitrate (M2) |
 | NAT traversal | Custom ICE configuration and direct/relay hints | Real STUN/TURN/NAT tests, services, and managed credentials (M6) |
 | Packaging/release | macOS and Debian bundle configuration, manual installer workflow and optional draft Release | Hosted build acceptance, verified installation/startup/media and Developer ID signing/notarization (M7) |
@@ -161,7 +162,7 @@ Every block ends with the [full-project QA/version gate](docs/QA_CHECKLIST.md#fu
 M1-F1 is complete for two local clients on one Mac. Independent timing comparisons across machines are experimental and outside this release gate.
 
 - [ ] **M1-F2:** Verify saved quality, FPS, resolution and bitrate presets across desktop restart and real capture/playback changes.
-- [ ] **M1-F3:** Audio-routing settings and supported-source behavior with clear platform limitations; preserve existing Include Audio behavior.
+- [ ] **M1-F3:** Verify application audio isolation, unsupported sources, opt-out, restart and cleanup on macOS.
 
 Acceptance requires local macOS permission, source, playback and preference checks plus video delay estimates, A/V skew and CPU under a stated load. Test preset/audio changes and lifecycle cleanup. Full-project QA is required before `v0.2.0`.
 

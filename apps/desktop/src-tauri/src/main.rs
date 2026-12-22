@@ -39,6 +39,7 @@ struct SessionView {
     selected_source_id: Option<String>,
     video_preset: &'static str,
     selected_source_audio: bool,
+    audio_application_id: Option<String>,
     capture_backend: String,
     capture_permission_state: String,
     capture_runtime_status: String,
@@ -125,6 +126,7 @@ struct CaptureCatalogView {
     notes: Vec<String>,
     selected_source_id: Option<String>,
     selected_source_audio: bool,
+    audio_application_id: Option<String>,
     sources: Vec<CaptureSourceView>,
 }
 
@@ -314,24 +316,26 @@ fn set_video_preset(preset: String, state: tauri::State<'_, DesktopSession>) -> 
 fn select_capture_source(
     source_id: String,
     include_audio: bool,
+    audio_application_id: Option<String>,
     state: tauri::State<'_, DesktopSession>,
 ) -> CommandResult {
-    let snapshot = state
-        .lock()
-        .expect("session state poisoned")
-        .select_capture_source(source_id.clone(), include_audio);
-    let selected = snapshot.selected_source_id.as_deref() == Some(source_id.as_str());
-
-    CommandResult {
-        ok: selected,
-        message: if selected {
-            format!("capture source selected: {source_id}")
-        } else {
-            format!(
-                "capture source is no longer available: {source_id}; refresh and choose a source"
-            )
+    let mut state = state.lock().expect("session state poisoned");
+    match state.select_capture_source_with_audio(source_id, include_audio, audio_application_id) {
+        Ok(snapshot) => CommandResult {
+            ok: true,
+            message: if snapshot.audio_application_id.is_some() {
+                "Application audio selected for this run. Audio will be off after reset or restart."
+                    .into()
+            } else {
+                "Capture source selected.".into()
+            },
+            session: map_snapshot(snapshot),
         },
-        session: map_snapshot(snapshot),
+        Err(message) => CommandResult {
+            ok: false,
+            message,
+            session: map_snapshot(state.snapshot()),
+        },
     }
 }
 
@@ -588,6 +592,7 @@ fn map_snapshot(snapshot: SessionSnapshot) -> SessionView {
         selected_source_id: snapshot.selected_source_id,
         video_preset: snapshot.video_preset.id(),
         selected_source_audio: snapshot.selected_source_audio,
+        audio_application_id: snapshot.audio_application_id,
         capture_backend: snapshot.capture_backend,
         capture_permission_state: snapshot.capture_permission_state,
         capture_runtime_status: snapshot.capture_runtime_status,
@@ -676,6 +681,7 @@ fn map_capture_catalog(
         notes: catalog.notes,
         selected_source_id: snapshot.selected_source_id,
         selected_source_audio: snapshot.selected_source_audio,
+        audio_application_id: snapshot.audio_application_id,
         sources: catalog
             .sources
             .into_iter()

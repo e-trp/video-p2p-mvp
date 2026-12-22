@@ -161,6 +161,17 @@ pub fn runtime() -> MacCaptureRuntime {
     MacCaptureRuntime::default()
 }
 
+/// Build a runtime that takes audio from a separate macOS application when
+/// Include Audio is enabled. Rejects malformed or ineligible application IDs.
+/// ScreenCaptureKit revalidates the process and display at stream startup.
+#[cfg(target_os = "macos")]
+pub fn runtime_with_application_audio(id: &str) -> CaptureStreamResult<MacCaptureRuntime> {
+    Ok(MacCaptureRuntime {
+        bridge: Box::new(native::ScreenCaptureKitBridge::with_application_audio(id)?),
+        ..MacCaptureRuntime::default()
+    })
+}
+
 pub fn current_catalog() -> MacCaptureCatalog {
     let blueprint = blueprint();
 

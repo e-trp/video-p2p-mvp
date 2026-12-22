@@ -1,7 +1,7 @@
 use crate::VideoPreset;
 use crate::capture_catalog::{
     CaptureCatalogSnapshot, current_capture_catalog, describe_permission_state,
-    new_capture_runtime, selected_source_label,
+    routed_capture_runtime, selected_source_label,
 };
 use crate::ice_servers::{IceServerEntry, format_ice_server_entries, summarize_ice_server_entries};
 use crate::media_pipeline::MediaPipelineRuntime;
@@ -65,6 +65,8 @@ pub struct SessionSnapshot {
     pub source_label: Option<String>,
     pub selected_source_id: Option<String>,
     pub selected_source_audio: bool,
+    /// Separate application selected for this run. Absent for source audio or opt-out.
+    pub audio_application_id: Option<String>,
     /// Saved profile for native host capture.
     pub video_preset: VideoPreset,
     pub capture_backend: String,
@@ -148,6 +150,7 @@ struct SessionState {
     source_label: Option<String>,
     capture_catalog: CaptureCatalogSnapshot,
     capture_selection: Option<CaptureSelection>,
+    audio_application: Option<capture_core::CaptureSource>,
     video_preset: VideoPreset,
     ui_preferences: UiPreferences,
     active_peer: Option<String>,
@@ -189,6 +192,7 @@ impl Default for SessionState {
             source_label: None,
             capture_catalog: current_capture_catalog(),
             capture_selection: None,
+            audio_application: None,
             video_preset: VideoPreset::default(),
             ui_preferences: UiPreferences::default(),
             active_peer: None,
@@ -574,36 +578,92 @@ impl SessionManager {
         source_id: String,
         include_audio: bool,
     ) -> SessionSnapshot {
-        self.sync_capture_catalog();
-        let Some(source) = self
-            .state
-            .capture_catalog
-            .sources
-            .iter()
-            .find(|source| source.id == source_id)
-            .cloned()
-        else {
-            self.push_log(format!("capture source not found: {source_id}"));
-            return self.snapshot();
-        };
+        match self.select_capture_source_with_audio(source_id, include_audio, None) {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                self.push_log(error);
+                self.snapshot()
+            }
+        }
+    }
 
-        let include_audio = include_audio && source.has_audio;
-        let selection = CaptureSelection {
-            source_id: source.id.clone(),
-            include_audio,
+    /// Select video and optionally route a separate application's sound on macOS 13+.
+    /// Opt-out always takes precedence. A missing source, invalid audio route or
+    /// failure to save a safe restart preference leaves the requested change unapplied.
+    pub fn select_capture_source_with_audio(
+        &mut self,
+        source_id: String,
+        include_audio: bool,
+        audio_application_id: Option<String>,
+    ) -> Result<SessionSnapshot, String> {
+        self.sync_capture_catalog();
+        let catalog = &self.state.capture_catalog;
+        let source = catalog.sources.iter().find(|source| source.id == source_id)
+            .ok_or_else(|| format!("capture source is no longer available: {source_id}; refresh and choose a source"))?;
+        let label = source.label();
+        let application = if include_audio && let Some(id) = audio_application_id {
+            if !cfg!(target_os = "macos")
+                || catalog.origin != "runtime"
+                || catalog.permission_state != CapturePermissionState::Granted
+                || !source.has_audio
+            {
+                return Err(
+                    "Application audio requires a live macOS 13+ source and recording access"
+                        .into(),
+                );
+            }
+            Some(
+                catalog
+                    .sources
+                    .iter()
+                    .find(|app| {
+                        app.id == id
+                            && app.kind == capture_core::CaptureSourceKind::Application
+                            && app.has_audio
+                    })
+                    .cloned()
+                    .ok_or(
+                        "Audio application is unavailable. Refresh and choose another source.",
+                    )?,
+            )
+        } else {
+            None
         };
-        if self.state.capture_selection.as_ref() != Some(&selection) {
+        let selection = CaptureSelection {
+            source_id,
+            include_audio: include_audio && source.has_audio,
+        };
+        if application.is_some() {
+            // Process IDs are transient. A later launch must never silently
+            // replace an isolated application's sound with display audio.
+            self.preferences.save(&PersistedSessionConfig {
+                capture_selection: Some(CaptureSelection {
+                    source_id: selection.source_id.clone(),
+                    include_audio: false,
+                }),
+                source_label: Some(label.clone()),
+                ..self.preference_snapshot()
+            })?;
+        }
+        if self.state.capture_selection.as_ref() != Some(&selection)
+            || self.state.audio_application != application
+        {
             self.stop_capture_runtime_without_snapshot();
             self.reset_native_capture_diagnostics();
         }
-        self.state.capture_selection = Some(selection);
-        self.state.source_label = Some(source.label());
         self.push_log(format!(
-            "capture source selected: id={} include_audio={}",
-            source.id, include_audio
+            "capture source selected: id={} include_audio={} audio_application={:?}",
+            selection.source_id,
+            selection.include_audio,
+            application.as_ref().map(|app| &app.id)
         ));
-        self.persist_preferences();
-        self.snapshot()
+        self.state.capture_selection = Some(selection);
+        self.state.audio_application = application;
+        self.state.source_label = Some(label);
+        if self.state.audio_application.is_none() {
+            self.persist_preferences();
+        }
+        Ok(self.snapshot())
     }
 
     /// Advance the current host's SDP/ICE exchange without refreshing the source
@@ -647,6 +707,7 @@ impl SessionManager {
     }
 
     pub fn start_capture_stream(&mut self) -> Result<SessionSnapshot, String> {
+        let had_application_audio = self.state.audio_application.is_some();
         self.sync_capture_catalog();
 
         if self.state.mode != SessionMode::Host {
@@ -654,6 +715,14 @@ impl SessionManager {
                 "native capture stream can only be started from a host session".to_string();
             self.push_log(message.clone());
             return Err(message);
+        }
+
+        if had_application_audio
+            && (self.state.audio_application.is_none()
+                || self.state.capture_catalog.origin != "runtime"
+                || self.state.capture_catalog.permission_state != CapturePermissionState::Granted)
+        {
+            return Err("Cannot verify the audio application. Refresh and check both sources before starting capture.".into());
         }
 
         let Some(selection) = self.state.capture_selection.clone() else {
@@ -669,8 +738,12 @@ impl SessionManager {
         }
 
         if self.state.capture_runtime.is_none() {
-            let backend = new_capture_runtime()
-                .ok_or_else(|| "native capture runtime is unavailable".to_string())?;
+            let backend = routed_capture_runtime(
+                self.state
+                    .audio_application
+                    .as_ref()
+                    .map(|app| app.id.as_str()),
+            )?;
             let publisher = self
                 .state
                 .webrtc
@@ -1033,6 +1106,11 @@ impl SessionManager {
                 .as_ref()
                 .map(|selection| selection.source_id.clone()),
             video_preset: self.state.video_preset,
+            audio_application_id: self
+                .state
+                .audio_application
+                .as_ref()
+                .map(|app| app.id.clone()),
             selected_source_audio: self
                 .state
                 .capture_selection
@@ -1437,6 +1515,27 @@ impl SessionManager {
             ));
         }
 
+        if let Some(app) = &self.state.audio_application
+            && (!self.state.capture_catalog.sources.contains(app)
+                || !self.state.capture_catalog.sources.iter().any(|source| {
+                    source.has_audio
+                        && self
+                            .state
+                            .capture_selection
+                            .as_ref()
+                            .is_some_and(|selection| selection.source_id == source.id)
+                }))
+        {
+            self.stop_capture_runtime_without_snapshot();
+            self.reset_native_capture_diagnostics();
+            self.state.audio_application = None;
+            if let Some(selection) = &mut self.state.capture_selection {
+                selection.include_audio = false;
+            }
+            persist_preferences = true;
+            self.push_log("Audio route lost. Capture stopped and Include Audio turned off.".into());
+        }
+
         if let Some(selection) = self.state.capture_selection.clone() {
             if let Some(label) =
                 selected_source_label(&self.state.capture_catalog, Some(&selection))
@@ -1821,7 +1920,12 @@ impl SessionManager {
             room: self.state.room.clone(),
             signaling_addr: self.state.signaling_addr.clone(),
             source_label: self.state.source_label.clone(),
-            capture_selection: self.state.capture_selection.clone(),
+            capture_selection: self.state.capture_selection.clone().map(|mut selection| {
+                if self.state.audio_application.is_some() {
+                    selection.include_audio = false;
+                }
+                selection
+            }),
             ice_servers: self.state.ice_servers.clone(),
             ui_preferences: self.state.ui_preferences,
         }

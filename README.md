@@ -7,7 +7,7 @@ The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playb
 ## Current Capabilities
 
 - TCP signaling for one host and one viewer per room, SDP/ICE relay, and late-join replay.
-- Native macOS window/application/display capture; audio requires macOS 13+.
+- Native macOS window/application/display capture. On macOS 13+, [host audio](docs/USER_GUIDE.md#audio-source) can follow the video or come from a separate application. Live verification of the separate route is pending.
 - Desktop negotiation and continuous H.264/Opus publication work with Auto Refresh off.
 - Desktop viewer video/audio playback, muted startup, explicit sound controls, and lifecycle cleanup.
 - RTCP PLI/FIR keyframe recovery with coalescing, a 500 ms cooldown, and host counters.
@@ -15,7 +15,7 @@ The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playb
 - Optional absolute source timestamps in negotiated RTP metadata.
 - Receive-only RTCP clock exchange; browser capture-estimate accuracy remains unverified.
 - Sender clock calibration over the control channel, with RTT and estimated mapping uncertainty.
-- Receiver buffer/decode timings, sampled video capture-to-display delay and [estimated A/V playout skew](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements) in milliseconds. Cross-machine accuracy remains open.
+- Receiver buffer/decode timings, sampled video capture-to-display delay and [estimated A/V playout skew](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements) in milliseconds. M1 uses two clients on one Mac. Cross-machine comparisons are experimental.
 - Custom STUN/TURN configuration. Services and deployment defaults are not bundled.
 
 The local GUI demo only simulates session state. Debug media bursts contain non-playable payloads. CLI WebRTC commands are short negotiation/packetization checks that exit after connection; they are not streaming players. Legacy CLI `sender`/`receiver` commands transfer mock packets over UDP separately from WebRTC.

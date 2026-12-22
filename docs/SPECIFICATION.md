@@ -8,7 +8,7 @@ This document separates product requirements from the implemented prototype. [TO
 
 ## Requirements
 
-- Let the host select a window/source and whether to include audio.
+- Let the host select a window/source and whether to include audio. On macOS 13+, allow [a separate application for sound](USER_GUIDE.md#audio-source).
 - Let a viewer join the host's session and play its video/audio.
 - Send media directly over WebRTC when the network permits it.
 - Use signaling for SDP/ICE exchange and STUN for address discovery when configured.
@@ -45,7 +45,7 @@ The repository also retains a local state-only GUI demo, non-playable debug burs
 
 - Validate actual macOS capture-to-desktop playback, audio routing, permissions, and packaged behavior.
 - Implement Linux Portal/PipeWire capture, X11 fallback capture, video encoding, and playback validation.
-- Validate the presets during real playback. Add adaptive quality and network-aware pacing/backpressure. Verify timing estimates independently across machines.
+- Validate the presets during real playback. Add adaptive quality and network-aware pacing/backpressure. Keep cross-machine timing comparisons experimental for M1.
 - Add invite UX, authenticated/encrypted signaling, bounded room lifecycle, and managed STUN/TURN deployment.
 - Validate cross-network and weak-network behavior and measure latency/CPU.
 - Complete platform release packaging, signing/notarization, and installation QA.
