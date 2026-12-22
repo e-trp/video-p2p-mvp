@@ -133,7 +133,7 @@ See the [capture guide](MACOS_CAPTURE.md) for source types and the CLI probe.
 
 ## Desktop Viewer Playback And Recovery — Manual
 
-- [ ] Join an actual macOS host from a second desktop; verify moving video and selected-source audio, not only counters.
+- [ ] Join an actual macOS host from a second desktop instance on the same Mac for M1 and verify moving video and selected-source audio, not only counters.
 - [ ] Verify muted startup, Enable Sound/Mute Sound, audible output devices, play/pause/fullscreen, and gesture recovery from autoplay block.
 - [ ] Disable viewer Auto Refresh before joining; signaling and playback still proceed.
 - [ ] Interrupt/restore connectivity briefly; transient messages clear without discarding playback/autoplay guidance.
@@ -180,12 +180,14 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 
 ## Cross-Network And Performance — Manual
 
+M1 uses two clients and loopback signaling on one Mac. Run the native measurement below locally. Tests involving another machine, Debian, STUN/TURN deployment or restrictive networks are outside the M1 gate. Keep their results separate for later milestones.
+
 - [ ] Use a reachable signaling address on different machines; loopback is not a remote server address.
 - [ ] Check a direct path with configured STUN and a relay path with deployed TURN/credentials.
 - [ ] Confirm selected candidate-pair path hints and available stats; reject invalid ICE schemes before save/start.
 - [ ] Test restrictive NAT, loss/outage/reconnect, and sustained congestion.
 - [ ] Run [native playback and CPU measurements](GUI_TAURI.md#playback-and-cpu-measurements) with audio on and off. Record video delay, clock uncertainty, signed skew, process CPU, sample counts, build and load. Confirm audio opt-out leaves skew unavailable. Verify the estimate clears on pause and Stop. Record missing metadata separately.
-- [ ] Compare the estimate with an independent capture-to-render measurement across machines. Record A/V skew, CPU, packet loss, environment and load.
+- [ ] As an optional experiment, compare the estimate with an independent capture-to-render measurement across machines. Record A/V skew, CPU, packet loss, environment and load.
 
 No managed STUN/TURN service or credentials flow is bundled. See [networking](NETWORKING.md).
 

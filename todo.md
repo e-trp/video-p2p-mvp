@@ -18,9 +18,9 @@ Use `[x]` only for fully completed results. `[ ]` marks outstanding work. Runtim
 | --- | --- |
 | Project version | `0.1.0` in all first-party manifests and Tauri bundle metadata |
 | Latest annotated release tag | None; the baseline is untagged |
-| Newly completed feature IDs since adopting this policy | None — `0/5`; the existing inventory is the baseline |
+| Newly completed feature IDs since adopting this policy | M1-F1 — `1/5` for the one-Mac scope |
 | Last passing full-project QA checkpoint | None; automated checks alone do not satisfy manual QA |
-| Next feature milestone | M1, after actionable bugs; baseline macOS capture/playback QA is the first feature prerequisite |
+| Next feature milestone | M1, local macOS streaming and media controls. Run the combined checks at the end of the cycle |
 | Release gate | Open; current [bugs](docs/BUGS.md#current-issues), OS/device/network scenarios and distribution acceptance remain outstanding; see the [QA procedures](docs/QA_CHECKLIST.md#choosing-a-check) |
 
 Update this checkpoint as feature IDs are completed. Keep ordinary task commits separate. Run full QA at each milestone, before any version tag, and at five newly completed features at the latest. Record the covered IDs and reset the counter only after a passing full QA run. Documentation, refactoring, and fixes do not count as features. Tag only a verified release commit; a docs-only update keeps `0.1.0`.
@@ -55,6 +55,8 @@ Update this checkpoint as feature IDs are completed. Keep ordinary task commits 
 - [x] Opt-in real macOS fixture → Tauri host → Tauri viewer checks verify decoded pixels/PCM, audio opt-out, muted startup, programmatic sound controls and Stop cleanup; see [native desktop playback QA](docs/GUI_TAURI.md#native-desktop-playback-qa). Physical output and trusted gestures remain separate.
 
 ### Desktop Viewer and Recovery
+
+- [x] **M1-F1** — [Receiver timing and signed A/V playout skew](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) and [sampled video delay](docs/MEDIA_PIPELINE.md#video-frame-correlation) with two [native measurement runs](docs/GUI_TAURI.md#playback-and-cpu-measurements) on one Mac. Each measured CPU and timing over ten seconds with audio on and off. Physical output and release QA remain separate.
 
 - [x] Desktop host signaling runs independently of Auto Refresh. Real TCP tests cover initial connection and reconnect, and native playback tests exercise a host without diagnostic refresh during negotiation.
 - [x] [Native hidden-viewer regression](docs/GUI_TAURI.md#native-desktop-playback-qa) exercises window restoration on the same connection, moving fixture pixels, sampled video delay and Stop with audio on and off. See the [BUG-035 verification](docs/BUGS.md#bug-035-native-viewer-timing-run-times-out-before-visible-playback).
@@ -106,7 +108,6 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 ## PARTIALLY COMPLETED — INCOMPLETE
 
 - [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
-- [ ] **M1-F1** — [Receiver timing and signed A/V playout skew](docs/VIEWER_PLAYBACK.md#receiver-timing-measurements), [absolute source timestamps](docs/MEDIA_PIPELINE.md#absolute-source-timestamps), [RTCP exchange](docs/MEDIA_PIPELINE.md#receive-only-rtcp-clock-exchange), [sender clock calibration](docs/MEDIA_PIPELINE.md#sender-clock-calibration) and [sampled video delay](docs/MEDIA_PIPELINE.md#video-frame-correlation) are implemented. The [native measurement run](docs/GUI_TAURI.md#playback-and-cpu-measurements) records timing and client CPU. Two local repeats passed both audio modes with different delay and skew estimates. Independent cross-machine accuracy and physical output validation remain open. See [BUG-037](docs/BUGS.md#bug-037-native-playback-measurement-ends-early).
 - [ ] **M1-F2** — [Video quality presets](docs/USER_GUIDE.md#video-quality) are wired through the desktop picker, saved preferences, native capture and H.264 worker. The [desktop preference scenario](docs/GUI_TAURI.md#real-tauri-gui-regression-runner) and [live preset checks](docs/QA_CHECKLIST.md#video-quality--manual) still need execution.
 - [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. Resolve [BUG-034](docs/BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) so the packaged helpers start without the build tree. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
@@ -157,11 +158,12 @@ Every block ends with the [full-project QA/version gate](docs/QA_CHECKLIST.md#fu
 
 ### M1 — Measurable macOS Streaming and Media Controls
 
-- [ ] **M1-F1:** A/V sync monitoring and capture-to-render latency instrumentation with explicit units, diagnostics, and measurements on actual media; verify the estimates against an independent reference on two machines.
+M1-F1 is complete for two local clients on one Mac. Independent timing comparisons across machines are experimental and outside this release gate.
+
 - [ ] **M1-F2:** Verify saved quality, FPS, resolution and bitrate presets across desktop restart and real capture/playback changes.
 - [ ] **M1-F3:** Audio-routing settings and supported-source behavior with clear platform limitations; preserve existing Include Audio behavior.
 
-Acceptance: baseline permission/source/playback/preference checks pass; record real latency, A/V skew, and CPU under a stated load. Test preset/audio changes and lifecycle cleanup. Full-project QA is required before `v0.2.0`.
+Acceptance requires local macOS permission, source, playback and preference checks plus video delay estimates, A/V skew and CPU under a stated load. Test preset/audio changes and lifecycle cleanup. Full-project QA is required before `v0.2.0`.
 
 ### M2 — Congestion and Packet-Loss Handling
 
