@@ -90,6 +90,8 @@ VIDEO_P2P_WEBKIT_SOURCE=artifacts/webkit/webkitgtk-2.54.3.tar.xz \
 
 The helper preserves the installer outside `target` but leaves build products for further checks. After all verification, run both `cargo clean` commands from [QA](QA_CHECKLIST.md#automated-checks).
 
+On December 23 the arm64 development build at `51c0b08` needed [manual DMG completion](BUGS.md#bug-041-macos-dmg-packaging-stops-before-compression). The signed app matched the copy on the writable image. After identifying that image by its exact path in `hdiutil info`, the operator detached its volume and used `hdiutil convert` with `-format UDZO` to produce the final DMG. `hdiutil verify`, read-only remount, comparison with the signed app, the Applications link, strict signature and collected SHA-256 checks passed. Installed playback and release acceptance remain open.
+
 Portable source/tag/integrity regressions:
 
 ```bash

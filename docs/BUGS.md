@@ -26,6 +26,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | [BUG-036](#bug-036-low-native-video-publication-during-hidden-viewer-startup) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native startup or fixture behavior | Compare source updates, capture and publication while the viewer is hidden |
 | [BUG-037](#bug-037-native-playback-measurement-ends-early) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native QA measurement interrupted | Compare partial samples and visibility on recurrence |
 | [BUG-039](#bug-039-initial-native-audio-has-no-detectable-tone) | [M1-F3](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | BLOCKED | Inconclusive audio measurement | Repeat in a dedicated foreground session with audio diagnostics |
+| [BUG-041](#bug-041-macos-dmg-packaging-stops-before-compression) | [M7-F1](../todo.md#m7--installable-distribution) | P2 | OPEN | Local packaging failure | Retain verbose bundler output and verify automatic image creation and detach |
 
 ### BUG-028: Debian Viewer Cannot Create a WebRTC Peer
 
@@ -98,6 +99,12 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 - **Scope** — P2, BLOCKED, M1-F3, macOS 27.3.1 arm64, untagged `0.1.0` from `00fb2c7` with the native QA driver. This affects the initial Follow video source control.
 - **Reproduction** — Run the [preset sequence](GUI_TAURI.md#video-preset-changes) with the direct debug clients. On December 23 the viewer timed out waiting ten seconds for nonzero PCM at Standard despite 552 audio packets and 528,960 received samples. The first Standard interval still lacked the tone at 705 packets. Economy, Balanced, High and the return to Standard all produced the tone after restarting capture. Both failure snapshots showed a focused, visible viewer. Continuous foreground access was unavailable, so visibility during the interval is unknown. The instrumented retry passed all 21 checks, including the initial tone. Frequency and cause are unknown. This is a QA observation without a confirmed product defect.
 - **Next action and closure** — A dedicated foreground session is unavailable. Repeat with a continuously visible viewer using `d8bc63a` or later. Compare `initialAudio` and `presetAudio` in the viewer report with source playback and capture levels on recurrence. Check Web Audio clock progress, inbound energy when available and concealment before and after restart. Identify the affected stage, correct the cause and verify repeated cold starts and the complete sequence with advancing video and nonzero PCM.
+
+### BUG-041: macOS DMG Packaging Stops Before Compression
+
+- **Scope** — P2, OPEN, M7-F1, untagged `0.1.0` at `51c0b08`, macOS 27.3.1 arm64, Tauri CLI 2.10.1. One observed failure on December 23.
+- **Reproduction** — Run the [macOS arm64 distribution command](DISTRIBUTION.md#local-packaging-and-verification) with a fresh output directory. Expect a verified compressed installer, an unmounted volume and collected metadata. Tauri signed the app but reported `error running bundle_dmg.sh`. A writable image remained mounted with the correct app and Applications link. The failing subcommand and any effect of desktop activity are unknown.
+- **Recovery and closure** — The [development build](DISTRIBUTION.md#local-packaging-and-verification) was recovered manually. Capture verbose Tauri output on recurrence, isolate the failed step and verify the normal wrapper on repeated clean builds, including image verification and no leftover mount. Manual compression does not establish an automatic fix.
 
 ## Closed Issues
 
