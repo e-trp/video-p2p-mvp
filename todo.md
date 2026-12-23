@@ -21,7 +21,7 @@ Use `[x]` only for fully completed results. `[ ]` marks outstanding work. Runtim
 | Newly completed feature IDs since adopting this policy | M1-F1 — `1/5` for the one-Mac scope |
 | Last passing full-project QA checkpoint | None; automated checks alone do not satisfy manual QA |
 | Next feature milestone | M1, local macOS streaming and media controls. Run the combined checks at the end of the cycle |
-| Release gate | Open; current [bugs](docs/BUGS.md#current-issues), OS/device/network scenarios and distribution acceptance remain outstanding; see the [QA procedures](docs/QA_CHECKLIST.md#choosing-a-check) |
+| Release gate | Open. The December 23 [local checks](docs/GUI_TAURI.md#separate-application-audio) cover the M1 controls. [Initial audio](docs/BUGS.md#bug-039-initial-native-audio-has-no-detectable-tone), [manual macOS checks](docs/QA_CHECKLIST.md#macos-launch-and-permissions) and packaged playback still need verification before a tag. |
 
 Update this checkpoint as feature IDs are completed. Keep ordinary task commits separate. Run full QA at each milestone, before any version tag, and at five newly completed features at the latest. Record the covered IDs and reset the counter only after a passing full QA run. Documentation, refactoring, and fixes do not count as features. Tag only a verified release commit; a docs-only update keeps `0.1.0`.
 
