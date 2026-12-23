@@ -158,6 +158,80 @@ static void test_capture_clock_mapping(void) {
     assert(!map_capture_time(0, before, after, wall).has_capture_time);
 }
 
+// Drive the two asynchronous completion handlers in a controlled order.
+@interface TestStream : NSObject
+@property(copy) void (^completion)(NSError *);
+@property NSUInteger stops;
+@property NSUInteger removals;
+@end
+
+@implementation TestStream
+- (void)startCaptureWithCompletionHandler:(void (^)(NSError *))completion {
+    self.completion = completion;
+}
+- (void)stopCaptureWithCompletionHandler:(void (^)(NSError *))completion {
+    self.stops++;
+    if (completion) completion(nil);
+}
+- (BOOL)removeStreamOutput:(id)output type:(SCStreamOutputType)type error:(NSError **)error {
+    (void)output; (void)type; (void)error;
+    self.removals++;
+    return YES;
+}
+- (void)finishStart:(NSError *)error {
+    self.completion(error);
+    self.completion = nil;
+}
+@end
+
+static void test_separate_audio(CMSampleBufferRef audio) API_AVAILABLE(macos(13.0)) {
+    for (NSString *scenario in @[@"success", @"failure", @"cancel"]) {
+        TestStream *video = [TestStream new], *sound = [TestStream new];
+        VPPCapture *capture = [VPPCapture new];
+        capture.queue = dispatch_queue_create("dev.videop2p.capture.audio.test", DISPATCH_QUEUE_SERIAL);
+        capture.packets = [NSMutableArray new];
+        capture.active = YES;
+        capture.pendingStarts = 2;
+        capture.stream = (id)video;
+        capture.audioStream = (id)sound;
+        [capture startStream:capture.stream];
+        [capture startStream:capture.audioStream];
+        [video finishStart:nil];
+        dispatch_sync(capture.queue, ^{
+            assert(!capture.running && capture.pendingStarts == 1);
+            [capture stream:(id)video didOutputSampleBuffer:audio ofType:SCStreamOutputTypeAudio];
+            assert(capture.packets.count == 0);
+            [capture stream:(id)sound didOutputSampleBuffer:audio ofType:SCStreamOutputTypeAudio];
+            assert(capture.packets.count == 1);
+        });
+        uint32_t counts[] = {0, 0};
+        vpp_sck_poll((__bridge void *)capture, check_packet, counts);
+        assert(counts[1] == 0);
+        BOOL cancel = [scenario isEqual:@"cancel"], fail = [scenario isEqual:@"failure"];
+        void *handle = (__bridge_retained void *)capture;
+        if (cancel) vpp_sck_destroy(handle);
+        [sound finishStart:fail ? [NSError errorWithDomain:@"test" code:1 userInfo:nil] : nil];
+        dispatch_sync(capture.queue, ^{
+            if (cancel) {
+                assert(!capture.active && !capture.running && !capture.packets.count);
+                assert(sound.stops == 2);
+            } else if (fail) {
+                assert(!capture.active && !capture.running && video.stops && sound.stops);
+                assert(capture.packets.count == 1 && capture.packets[0].type == 3);
+            } else {
+                assert(capture.running && capture.packets.count == 2);
+                assert(capture.packets[0].type == 0 && capture.packets[1].type == 2);
+            }
+        });
+        if (!cancel) vpp_sck_destroy(handle);
+        assert(video.removals == 1 && sound.removals == 1 && video.stops && sound.stops);
+        dispatch_sync(capture.queue, ^{
+            [capture stream:(id)sound didOutputSampleBuffer:audio ofType:SCStreamOutputTypeAudio];
+            assert(!capture.packets.count);
+        });
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         test_catalog_metadata();
@@ -169,6 +243,7 @@ int main(void) {
         CMSampleBufferRef video = video_sample();
         void *pixels = CVPixelBufferGetBaseAddress(CMSampleBufferGetImageBuffer(video));
         CMSampleBufferRef planar = audio_sample(YES), interleaved = audio_sample(NO);
+        if (@available(macOS 13.0, *)) test_separate_audio(planar);
         dispatch_sync(capture.queue, ^{
             for (int i = 0; i < 50; ++i) {
                 [capture consumeSampleBuffer:video ofType:SCStreamOutputTypeScreen];

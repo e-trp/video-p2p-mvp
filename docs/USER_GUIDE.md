@@ -78,7 +78,7 @@ For example, select a document window as video and a music player under **Audio 
 
 The separate application choice lasts until you change it, turn audio off, reset or quit. Reset and restart restore video with audio off because process IDs can be reused. **Follow video source** keeps the usual saved Include Audio preference.
 
-The picker needs a live macOS catalog, recording access and an eligible application. Microphones and speaker selection are outside this control. Stereo Opus defaults to 64 kbit/s. The separate route still needs [live validation](QA_CHECKLIST.md#application-audio-routing). Use dedicated test content until isolation is verified.
+The picker needs a live macOS catalog, recording access and an eligible application. Microphones and speaker selection are outside this control. Stereo Opus defaults to 64 kbit/s. Use dedicated test content to [verify both sources](QA_CHECKLIST.md#application-audio-routing) before sharing. Check for sound on the viewer after startup. [An initial audio check](BUGS.md#bug-039-initial-native-audio-has-no-detectable-tone) did not detect the test tone despite incoming packets.
 
 ### Video Quality
 

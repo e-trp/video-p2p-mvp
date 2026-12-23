@@ -250,6 +250,25 @@ class NativeDesktopRunnerTests(unittest.TestCase):
         self.assertFalse((self.root / "cpu.json").exists())
         self.assertFalse((self.root / "measurement-saved").exists())
 
+    def test_routing_requires_both_clients_to_complete_the_sequence(self):
+        def evidence(*routes):
+            return {"results": [{"details": {"route": route}} for route in routes]}
+
+        complete = evidence("silent", "off", "follow", "tone")
+        self.assertTrue(runner.routing_complete({"host": complete, "viewer": complete}))
+        for role in ("host", "viewer"):
+            for partial in (evidence(), evidence("silent", "off", "tone"),
+                            evidence("off", "silent", "follow", "tone")):
+                reports = {"host": complete, "viewer": complete}
+                reports[role] = partial
+                self.assertFalse(runner.routing_complete(reports))
+
+    def test_audio_routing_requires_its_own_run(self):
+        self.assertTrue(self.arguments("--audio-routing").audio_routing)
+        for option in ("--source-lifecycle", "--measure-playback", "--hidden-viewer", "--video-presets"):
+            with self.subTest(option=option), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.arguments("--audio-routing", option)
+
     def test_video_presets_require_their_own_fixture_lifecycle(self):
         self.assertTrue(self.arguments("--video-presets").video_presets)
         for option in ("--source-lifecycle", "--measure-playback", "--hidden-viewer"):

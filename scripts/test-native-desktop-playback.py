@@ -193,11 +193,23 @@ def playback_summary(samples):
     return summary
 
 
+def routing_complete(reports):
+    """Reject clients that ignore the routing mode or omit a transition."""
+    for role in ("host", "viewer"):
+        routes = [(check.get("details") or {}).get("route")
+                  for check in reports[role].get("results", [])]
+        if [route for route in routes if route] != ["silent", "off", "follow", "tone"]:
+            return False
+    return True
+
+
 def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=False,
              viewer_binary=None, host_launcher=None, viewer_launcher=None, hidden_viewer=False,
-             measure_playback=False, video_presets=False):
+             measure_playback=False, video_presets=False, audio_routing=False):
     directory = output / ("source-lifecycle" if lifecycle else "audio-on" if audio else "audio-off")
-    if video_presets:
+    if audio_routing:
+        directory = output / "audio-routing"
+    elif video_presets:
         directory = output / "video-presets"
     directory.mkdir()
     stop = directory / "host.stop"
@@ -211,10 +223,15 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
                    VIDEO_P2P_GUI_QA_PRESETS=str(video_presets).lower(),
                    VIDEO_P2P_GUI_QA_NATIVE_AUDIO=str(audio).lower(),
                    VIDEO_P2P_GUI_QA_STOP_FILE=str(stop))
-        if lifecycle:
+        env.pop("VIDEO_P2P_GUI_QA_SILENT_APP", None)
+        env.pop("VIDEO_P2P_GUI_QA_TONE_APP", None)
+        if lifecycle or audio_routing:
             alternate = fixtures.Fixture(bundles["Silent"], tone, directory, direct=False)
             alternate.ready(probe)
             env["VIDEO_P2P_GUI_QA_ALTERNATE_SOURCE"] = alternate.window
+            if audio_routing:
+                env["VIDEO_P2P_GUI_QA_SILENT_APP"] = alternate.application
+                env["VIDEO_P2P_GUI_QA_TONE_APP"] = fixture.application
         else:
             env.pop("VIDEO_P2P_GUI_QA_ALTERNATE_SOURCE", None)
         host_env = dict(env, VIDEO_P2P_MVP_CONFIG_DIR=str(directory / "host-config"),
@@ -224,9 +241,21 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
                           VIDEO_P2P_GUI_QA_REPORT=str(directory / "viewer.json"),
                           VIDEO_P2P_GUI_QA_MEASURE=str(measure_playback).lower(),
                           VIDEO_P2P_GUI_QA_SCENARIO="native-viewer-visibility" if hidden_viewer else "native-viewer")
+        processes = {}
+        process_record = directory / "processes.json"
+        if audio_routing:
+            restart_report = directory / "audio-restart.json"
+            setup_env = dict(host_env, VIDEO_P2P_GUI_QA_SCENARIO="audio-restart",
+                             VIDEO_P2P_GUI_QA_REPORT=str(restart_report))
+            with client(binary, directory / "audio-restart.log", setup_env, host_launcher) as (setup, info):
+                processes["audio-restart"] = info
+                process_record.write_text(json.dumps(processes, indent=2) + "\n")
+                code = setup.wait(timeout=30)
+            setup_result = report(restart_report)
+            if code or not setup_result.get("complete") or not setup_result.get("success"):
+                raise RuntimeError("audio restart preparation failed; inspect " + str(restart_report))
         with client(binary, directory / "host.log", host_env, host_launcher) as (host, host_info):
-            processes = {"host": host_info}
-            process_record = directory / "processes.json"
+            processes["host"] = host_info
             process_record.write_text(json.dumps(processes, indent=2) + "\n")
             viewer_started = False
             try:
@@ -237,8 +266,11 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
                     processes["viewer"] = viewer_info
                     process_record.write_text(json.dumps(processes, indent=2) + "\n")
                     cpu = measure_cpu(directory, processes, host, viewer) if measure_playback else None
-                    if lifecycle:
-                        deadline = time.monotonic() + 60
+                    if lifecycle or audio_routing:
+                        # Four routing changes each wait for publication, drain and PCM.
+                        # Keep the per-checkpoint deadline in the clients and finish
+                        # before the fixtures' 120-second watchdog.
+                        deadline = time.monotonic() + (90 if audio_routing else 60)
                         while not (directory / "restored-viewer").exists():
                             if viewer.poll() is not None or host.poll() is not None:
                                 raise RuntimeError("client exited before source closure; inspect GUI reports")
@@ -262,6 +294,8 @@ def run_case(binary, probe, bundles, tone, signaling, output, audio, lifecycle=F
         for role, data in reports.items():
             for check in data.get("results", []):
                 print(check["result"], directory.name, role, check["name"], flush=True)
+        if audio_routing:
+            success = success and routing_complete(reports)
         if video_presets:
             # Older QA clients ignore the mode and can otherwise pass the default scenario.
             observed = [check["details"]["profile"]["id"] for check in reports["viewer"].get("results", [])
@@ -292,6 +326,8 @@ def arguments(argv=None):
                         help="start both clients or just the viewer as new macOS app instances")
     parser.add_argument("--probe", type=Path, default=ROOT / "target/debug/examples/capture_probe")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--audio-routing", action="store_true",
+                        help="cross the video and audio applications, opt out and close the audio source")
     parser.add_argument("--video-presets", action="store_true",
                         help="switch all four presets on one connection with audio enabled")
     parser.add_argument("--measure-playback", action="store_true",
@@ -301,6 +337,8 @@ def arguments(argv=None):
     parser.add_argument("--source-lifecycle", action="store_true",
                         help="switch between distinct sources, restore the original, then close it")
     args = parser.parse_args(argv)
+    if args.audio_routing and (args.video_presets or args.source_lifecycle or args.hidden_viewer or args.measure_playback):
+        parser.error("--audio-routing requires a separate run")
     if args.video_presets and (args.source_lifecycle or args.hidden_viewer or args.measure_playback):
         parser.error("--video-presets requires a separate run")
     if sys.platform != "darwin":
@@ -353,13 +391,14 @@ def main():
                                     "-Werror", str(ROOT / "scripts/launch-qa-client.m"),
                                     "-framework", "Cocoa", "-o", str(launcher)], check=True)
                 bundles, tone = fixtures.build_fixtures(Path(scratch), output)
-                for audio in ((True,) if args.source_lifecycle or args.video_presets else (True, False)):
+                for audio in ((True,) if args.source_lifecycle or args.video_presets or args.audio_routing else (True, False)):
                     results.append(run_case(args.binary.resolve(), args.probe.resolve(), bundles,
                                             tone, signaling, output, audio, args.source_lifecycle,
                                             args.viewer_binary,
                                             host_launcher=launcher if args.launch_services == "both" else None,
                                             viewer_launcher=launcher, hidden_viewer=args.hidden_viewer,
-                                            measure_playback=args.measure_playback, video_presets=args.video_presets))
+                                            measure_playback=args.measure_playback, video_presets=args.video_presets,
+                                            audio_routing=args.audio_routing))
         summary["success"] = all(result["success"] for result in results)
     except Exception as error:
         summary["error"] = str(error)

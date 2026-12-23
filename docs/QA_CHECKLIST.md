@@ -11,7 +11,7 @@ Follow the linked build and environment instructions before running a scenario f
 | Can the browser play and recover synthetic media? | [WKWebView and Chrome probes](VIEWER_PLAYBACK.md#verification), normal, `--keyframe-recovery` and `--stalled-gathering` | Decoded pixels, nonzero PCM, recovery after initial keyframe loss in recovery mode, successful cleanup |
 | Do Tauri controls keep their state? | [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner), `--scenario controls`, `source-picker`, `preferences` and `window-visibility` | Correct source ID, saved preferences, errors visible, hidden window restored without replacing the session |
 | Does real macOS capture reach the viewer? | [Native desktop runner](GUI_TAURI.md#native-desktop-playback-qa), default, `--hidden-viewer` and `--source-lifecycle` | Moving pixels after restoring a hidden viewer on the same connection, PCM with audio enabled, no audio packets on opt-out, source switch and return on the same viewer, clean Stop |
-| Is the selected application's audio isolated? | [Concurrent audio fixtures](MACOS_CAPTURE.md#verification) | Silent source delivers silent buffers while the other plays a tone |
+| Is the selected application's audio isolated? | [Concurrent audio fixtures](MACOS_CAPTURE.md#verification) and [separate audio](GUI_TAURI.md#separate-application-audio) | Silent buffers while another app plays a tone, independent video and audio, opt-out, restart and cleanup |
 | Are the timing diagnostics available? | [Browser probes](VIEWER_PLAYBACK.md#verification) with `--clock-sync` and [GUI runner](GUI_TAURI.md#real-tauri-gui-regression-runner) with `--scenario viewer` | Audio and video RTCP round trips, finite frame estimates, signed playout skew, fresh calibration through pause and cleared diagnostics on Stop. End-to-end accuracy remains open |
 | Does the Debian package play a second session? | [Package checks](DISTRIBUTION.md#local-packaging-and-verification) and [manual reconnect](#debian-viewer-reconnect) | Moving video and selected audio before and after reconnect. The [Debian shell test](DEBIAN_CI.md) only covers startup and controls |
 
@@ -160,7 +160,9 @@ With a connected diagnostic host/peer, publish a debug burst with Include Audio 
 
 ### Application Audio Routing
 
-At final M1 QA use two clients on one Mac and two independent test applications with distinguishable audio. Keep sensitive content out of the sources.
+If a focus or visibility requirement cannot be maintained, record the affected observation as BLOCKED and retain any partial measurements. A hidden document can invalidate a PCM reading. Record the observed window state separately from any confirmed media failure.
+
+Run the [separate audio test](GUI_TAURI.md#separate-application-audio) first. Check the restart and both client reports. Repeat manually with two distinguishable signals, verify audible output and watch the recording indicators. Use two clients on one Mac and keep sensitive content out of the sources.
 
 - [ ] With Follow video source, verify moving video and the owning application's signal. Select the second application for audio. Confirm capture stops. Restart on the same connection and verify the original video and only the second signal. Repeat with a silent second application and the first still playing.
 - [ ] Disable Include Audio and restart. Verify moving video and no new encoded or received audio. Restore source audio and verify the original signal returns.

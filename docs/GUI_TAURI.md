@@ -51,7 +51,7 @@ Auto Refresh preserves source options while the picker has focus or its native p
 ## Not Yet Completed
 
 - Invite-code/link generation and authenticated room access; current pairing uses a manually entered room string.
-- Verify native playback with a separate audio application and complete the live video preset sequence.
+- Confirm reliable initial audio and complete manual checks for separate audio and video presets.
 - Actual macOS permission/source/audio and packaged playback QA.
 - Linux portal source-selection/capture flow and Linux WebView playback QA.
 - Signed and notarized macOS release validation and Debian installer acceptance.
@@ -155,6 +155,27 @@ python3 -B -m unittest discover -s scripts -p test_native_desktop_runner.py
 
 Replace both example paths with executable paths and verify each permission context. The [BUG-016 closure](BUGS.md#bug-016-native-capture-fails-when-starting-a-replacement-source) narrows the reproduced failure to two standalone clients at the same executable path. The default keeps that setup as the regression for the catalog isolation fix. Distinct-path controls alone do not establish a repair or verify LaunchServices negotiation (BUG-023). Portable runner tests cover role selection, executable validation, identity evidence and failure cleanup; they do not run capture.
 
+### Separate Application Audio
+
+After the [native QA builds](#native-desktop-playback-qa), run this mode separately on macOS 13+ with Screen Recording access and a fresh output directory.
+
+```bash
+python3 scripts/test-native-desktop-playback.py --audio-routing --output artifacts/native-routing
+```
+
+The runner keeps both fixture apps alive across Reset and a host relaunch. Check `audio-routing/audio-restart.json` for rejection of a window as an audio application and Reset with audio off. The new host must restore the same video with Include Audio off. It then starts with the red window and its own tone. The host stops and restarts capture on the same connection at each change.
+
+| Stage | Moving video | Expected audio at the viewer |
+| --- | --- | --- |
+| silent | Red tone window | Packets from the silent app, decoded RMS at most 0.0001 |
+| off | Red tone window | No new audio packets and RMS at most 0.0001 |
+| follow | Red tone window | Source audio and RMS above 0.001 |
+| tone | Blue silent window | Separate tone app and RMS above 0.001 |
+
+Both clients must report all four stages in order. The viewer checks the same peer and generation, waits for the previous audio to drain and requires 32 consecutive visible PCM samples with a running Web Audio clock. During Follow video source it hides the viewer once, records the interruption in `interruptedAudio`, restores visibility and starts the interval again. All visible samples count towards the signal limits. Review `audioRoutes` in `audio-routing/viewer.json` and the selected IDs and publication counts in `audio-routing/host.json`. Closing the tone app must stop publication, keep the blue video selection, clear audio and reject the stale application. Both clients must stop cleanly. The viewer uses zero gain. Follow the [manual checklist](QA_CHECKLIST.md#application-audio-routing) for permissions, devices and recording indicators.
+
+On December 23, macOS 27.3.1 arm64, the direct debug clients passed 3 setup, 11 host and 12 viewer checks. The silent stage received 104 packets with zero RMS, opt-out received none, and both tone stages measured RMS above 0.035. Closure produced zero RMS and no new audio packets or decoded video frames. One controlled visibility interruption occurred during the follow stage. This establishes playback during the visible intervals only. See [earlier interrupted runs](BUGS.md#bug-040-hidden-viewer-interrupts-audio-route-sampling).
+
 ### Video Preset Changes
 
 After the [native QA builds](#native-desktop-playback-qa), use two local clients with the same animated window and tone. Use fresh output directories for each run.
@@ -166,7 +187,7 @@ python3 scripts/test-native-desktop-playback.py --video-presets --output artifac
 
 The first command verifies Balanced across restart. The second runs Standard → Economy → Balanced → High → Standard with Stop Capture and Start Native Capture between profiles. The host checks that the picker locks and the same source and audio resume publication. The viewer checks the same peer and generation, moving pixels at the profile height and fresh decoded tone. Each three-second interval records inbound video payload bitrate and decoded fps from WebRTC counter deltas in `video-presets/viewer.json`. Allow two fps for short-interval decoder variation. Compare bitrate with the target in the report. The low-motion fixture can require much less than the target.
 
-On December 22 the preference scenario passed all ten checks on macOS 27.2.1 arm64. The first live run recorded 1144×720 for Standard and High and 858×540 for Balanced. The Economy color check sampled white at 70% of the image height, inside the moving square's path. The current probe samples below that path. The full sequence remains unverified until final M1 QA.
+The December 23 repeat on macOS 27.3.1 arm64 passed all 21 checks. Direct debug clients used the moving fixture during a concurrent release build. Standard, Economy, Balanced, High and Standard decoded at 19.9, 13.3, 16.7, 20.8 and 22.3 fps with 156.3, 36.1, 73.8, 102.3 and 177.5 kbit/s of video payload. Decoded sizes were 1144×720 for Standard and High, 572×360 for Economy and 858×540 for Balanced. The High audio observation reported a hidden document. These are short samples under load. See [the color check](BUGS.md#bug-038-native-fixture-color-check-samples-outside-the-background) and [the initial tone failure](BUGS.md#bug-039-initial-native-audio-has-no-detectable-tone) for the earlier attempts.
 
 ### Playback and CPU Measurements
 

@@ -169,13 +169,24 @@
       : displayed === "n/a" && value === null, "Incorrect A/V skew availability or units");
     return { displayed, skewMs: value };
   }
-  async function movingFixturePixels(video) {
+  async function movingFixturePixels(video, blue = false) {
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    const context = canvas.getContext("2d"); context.drawImage(video, 0, 0);
-    // The white square moves 60–100 points above the bottom. Sample below its path.
-    const pixel = [...context.getImageData(Math.floor(canvas.width * 0.8), Math.floor(canvas.height * 0.9), 1, 1).data];
-    assert(pixel[0] > 140 && pixel[1] > 30 && pixel[1] < 110 && pixel[2] < 80, `Unexpected native fixture pixel: ${pixel}`);
+    const context = canvas.getContext("2d");
+    // A connected player can still show black or a frame from the previous route.
+    // Sample clear background above the moving square, away from window edges.
+    const samples = [];
+    (evidence.fixtureSamples ??= []).push({ phase: evidence.running, samples });
+    let pixel;
+    await until(() => {
+      context.drawImage(video, 0, 0);
+      const colorAt = (height) => [...context.getImageData(Math.floor(canvas.width * 0.8),
+        Math.floor(canvas.height * height), 1, 1).data];
+      pixel = colorAt(0.4);
+      samples.push({ time: video.currentTime, pixel, bottom: colorAt(0.9) });
+      return pixel[1] > 30 && pixel[1] < 110 && (blue
+        ? pixel[2] > 140 && pixel[0] < 80 : pixel[0] > 140 && pixel[2] < 80);
+    }, "expected native fixture color", 5000);
     const firstFrame = context.getImageData(0, 0, canvas.width, canvas.height).data;
     let changedPixels = 0;
     await until(async () => {
@@ -191,6 +202,135 @@
       return changedPixels > 200;
     }, "moving native fixture pixels", 5000);
     return { width: canvas.width, height: canvas.height, pixel, changedPixels };
+  }
+
+  const routes = [
+    { route: "silent", marker: "alternate", video: config.native_source_id, app: config.silent_app },
+    { route: "off", marker: "off", video: config.native_source_id, app: null },
+    { route: "follow", marker: "follow", video: config.native_source_id, app: null },
+    { route: "tone", marker: "restored", video: config.native_alternate_source_id, app: config.tone_app },
+  ];
+
+  async function verifyAudioOff() {
+    const state = await snapshot();
+    assert(state.selected_source_id === config.native_source_id && !state.selected_source_audio
+      && state.audio_application_id === null && !el("source-audio").checked
+      && el("audio-source").disabled && el("audio-source").value === "",
+      "Separate application audio was restored or replaced by source audio");
+    return state;
+  }
+
+  async function prepareAudioRestart() {
+    await change("auto-refresh-enabled", false);
+    await change("source-picker", config.native_source_id);
+    const invalid = await invoke("select_capture_source", { source_id: config.native_source_id,
+      include_audio: true, audio_application_id: config.native_alternate_source_id });
+    assert(!invalid.ok, "A window was accepted as an audio application");
+    for (const step of ["reset", "restart"]) {
+      if (!el("source-audio").checked) await change("source-audio", true);
+      await change("audio-source", config.silent_app);
+      const state = await snapshot();
+      assert(state.selected_source_audio && state.audio_application_id === config.silent_app,
+        "Separate audio was not selected before " + step);
+      if (step === "reset") {
+        await click("reset-btn");
+        await verifyAudioOff();
+      }
+    }
+    return { selected: config.silent_app };
+  }
+
+  async function switchAudioRoutes() {
+    for (const { route, marker, video, app } of routes) {
+      await check(`Host routes ${route} audio`, async () => {
+        await focusQaWindow();
+        const enabled = route !== "off";
+        if (route === "tone") await change("source-picker", video);
+        if (route === "off") await change("source-audio", false);
+        else {
+          if (!el("source-audio").checked) await change("source-audio", true);
+          if (app) await change("audio-source", app);
+        }
+        const stopped = await snapshot();
+        assert(stopped.selected_source_id === video && stopped.audio_application_id === app
+          && stopped.selected_source_audio === enabled && stopped.capture_runtime_status === "not_started",
+          "Route change did not stop capture or select the requested sources");
+        if (!enabled) assert(el("audio-source").disabled, "Audio route enabled during opt-out");
+        await click("start-capture-btn");
+        await until(async () => {
+          const state = await snapshot();
+          return state.capture_runtime_status === "running"
+            && state.encoded_video_frame_count > stopped.encoded_video_frame_count + 5
+            && (!enabled || state.encoded_audio_packet_count > stopped.encoded_audio_packet_count + 20);
+        }, "new audio route publication");
+        const running = await snapshot();
+        if (!enabled) assert(running.encoded_audio_packet_count === stopped.encoded_audio_packet_count,
+          "Host published audio after opt-out");
+        return { route, stopped, running };
+      });
+      assert(results.at(-1).result === "PASS", "Audio route change failed");
+      await checkpoint(marker + "-host", true);
+      await checkpointWait(marker + "-viewer");
+    }
+  }
+
+  async function sampleRouteAudio(route, audio, analyser) {
+    // WebKit can throttle timers and suspend the analyser when another window
+    // covers the viewer. Keep interrupted samples separate from the visible run.
+    const readings = [];
+    let visibleCount = 0;
+    let started = audio.currentTime;
+    const deadline = performance.now() + 12000;
+    let exerciseHide = route === "follow";
+    while (visibleCount < 32) {
+      if (exerciseHide && visibleCount === 1) {
+        exerciseHide = false;
+        await hideViewer();
+      }
+      await sleep(50);
+      assert(performance.now() < deadline, "No continuous visible PCM interval");
+      if (document.visibilityState !== "visible") {
+        (evidence.interruptedAudio ??= []).push({ route, visibleCount,
+          observation: await audioObservation(audio, analyser) });
+        await focusQaWindow();
+        visibleCount = 0;
+        started = audio.currentTime;
+        continue;
+      }
+      readings.push(decodedAudio(analyser, audio).rms);
+      visibleCount++;
+    }
+    assert(audio.state === "running" && audio.currentTime > started + 1, "Audio analyser suspended");
+    return { minRms: Math.min(...readings), maxRms: Math.max(...readings) };
+  }
+
+  async function observeAudioRoutes(peer, generation, audio, analyser) {
+    for (const { route, marker } of routes) {
+      await checkpointWait(marker + "-host");
+      await focusQaWindow();
+      await check(`Viewer receives ${route} audio with the selected video`, async () => {
+        const video = el("viewer-video");
+        await visibleViewerPlayback(({ width }) => width > 100);
+        // Allow audio from the previous route to drain before checking for leakage.
+        await sleep(1800);
+        const before = await snapshot();
+        const pixels = await movingFixturePixels(video, route === "tone");
+        const { minRms, maxRms } = await sampleRouteAudio(route, audio, analyser);
+        const after = await snapshot();
+        const packets = after.received_audio_packet_count - before.received_audio_packet_count;
+        const observation = { route, packets, minRms, maxRms, pixels };
+        (evidence.audioRoutes ??= []).push(observation);
+        assert(peers.at(-1) === peer && after.viewer_generation === generation && peer.connectionState === "connected",
+          "Audio switch replaced the viewer");
+        assert(after.decoded_video_frame_count > before.decoded_video_frame_count + 5, "Fixture video stalled");
+        assert(route === "off" ? packets === 0 : packets > 20, "Unexpected audio packet progress");
+        const expectTone = route === "tone" || route === "follow";
+        assert(expectTone ? minRms > 0.001 : maxRms <= 0.0001, "Wrong decoded application signal");
+        return observation;
+      });
+      assert(results.at(-1).result === "PASS", "Routed playback failed");
+      await checkpoint(marker + "-viewer", true);
+    }
   }
 
   const presetSequence = ["economy", "balanced", "high", "standard"];
@@ -244,7 +384,8 @@
         const seconds = (after.timestamp - before.timestamp) / 1000;
         const fps = (after.framesDecoded - before.framesDecoded) / seconds;
         const bitrateBps = (after.bytesReceived - before.bytesReceived) * 8 / seconds;
-        const pcm = decodedAudio(analyser, audio);
+        const pcm = await audioObservation(audio, analyser);
+        (evidence.presetAudio ??= []).push({ id, pcm });
         assert(peer === peers.at(-1) && peer.connectionState === "connected"
           && (await snapshot()).viewer_generation === generation, "Preset change replaced the peer");
         assert(pcm.context === "running" && pcm.rms > 0.001, "Preset change lost the tone");
@@ -260,6 +401,13 @@
     analyser.getFloatTimeDomainData(pcm);
     return { rms: Math.sqrt(pcm.reduce((sum, value) => sum + value * value, 0) / pcm.length),
       context: audio.state, audioTime: audio.currentTime };
+  }
+  async function audioObservation(audio, analyser) {
+    const stats = [...(await peers.at(-1).getStats()).values()].find((stat) =>
+      stat.type === "inbound-rtp" && (stat.kind ?? stat.mediaType) === "audio");
+    return { ...decodedAudio(analyser, audio), visibility: document.visibilityState,
+      packets: stats?.packetsReceived, samples: stats?.totalSamplesReceived,
+      energy: stats?.totalAudioEnergy, level: stats?.audioLevel, concealed: stats?.concealedSamples };
   }
   async function measurePlayback(analyser, audio) {
     await focusQaWindow();
@@ -701,7 +849,10 @@
           return { removedSource: config.expected_source_id, state };
         });
       }
+    } else if (config.scenario === "audio-restart") {
+      await check("Reset disables separate audio before reselection and quit", prepareAudioRestart);
     } else if (config.scenario === "native-host" || config.scenario === "native-host-visibility") {
+      if (config.tone_app) await check("Relaunch restores the video with audio off", verifyAudioOff);
       await check("Native host ready", async () => {
         assert(config.native_source_id, "Missing fixture source ID");
         await change("auto-refresh-enabled", false);
@@ -753,7 +904,8 @@
       if (config.video_presets) await switchVideoPresets();
       if (config.native_alternate_source_id) {
         await checkpointWait("initial-viewer");
-        for (const [sourceId, label, published, observed] of [
+        if (config.tone_app) await switchAudioRoutes();
+        else for (const [sourceId, label, published, observed] of [
           [config.native_alternate_source_id, "silent alternate", "alternate-host", "alternate-viewer"],
           [config.native_source_id, "original tone", "restored-host", "restored-viewer"],
         ]) {
@@ -775,13 +927,21 @@
           await checkpointWait(observed);
         }
         await checkpointWait("source-closed");
-        await check("Closing the captured source and refreshing stops publication", async () => {
+        await check(config.tone_app ? "Closing the audio application stops capture and rejects reselection"
+          : "Closing the captured source and refreshing stops publication", async () => {
           await focusQaWindow();
           await until(async () => {
             await refresh();
             return ![...el("source-picker").options].some((option) => option.value === config.native_source_id);
           }, "closed source leaves catalog");
           const before = await snapshot();
+          if (config.tone_app) {
+            assert(before.selected_source_id === config.native_alternate_source_id && !before.selected_source_audio
+              && before.audio_application_id === null && !el("source-audio").checked, "Route loss did not clear audio");
+            const stale = await invoke("select_capture_source", { source_id: before.selected_source_id,
+              include_audio: true, audio_application_id: config.tone_app });
+            assert(!stale.ok && !stale.session.selected_source_audio, "Closed audio application was accepted");
+          }
           assert(before.selected_source_id !== config.native_source_id && before.capture_runtime_status !== "running", "Closed source retained active capture");
           await sleep(1500); const after = await snapshot();
           assert(after.encoded_video_frame_count === before.encoded_video_frame_count
@@ -845,7 +1005,11 @@
             analyser = audio.createAnalyser();
             gain = audio.createGain(); gain.gain.value = 0;
             source.connect(analyser); analyser.connect(gain); gain.connect(audio.destination);
-            await until(() => {
+            const history = evidence.initialAudio = [];
+            await until(async () => {
+              if (!history.length || performance.now() - history.at(-1).ms >= 500) {
+                history.push({ ms: performance.now(), ...await audioObservation(audio, analyser) });
+              }
               const pcm = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(pcm);
               peak = Math.max(...pcm.map(Math.abs));
               rms = Math.sqrt(pcm.reduce((sum, value) => sum + value * value, 0) / pcm.length);
@@ -902,18 +1066,10 @@
           assert(mediaReady && audio?.state === "running", "Source lifecycle requires decoded native audio/video");
           const originalPeer = peers.at(-1);
           const originalGeneration = (await snapshot()).viewer_generation;
-          const readPcm = () => {
-            const pcm = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(pcm);
-            return Math.sqrt(pcm.reduce((sum, value) => sum + value * value, 0) / pcm.length);
-          };
-          const readPixel = () => {
-            const video = el("viewer-video");
-            const canvas = document.createElement("canvas"); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-            const ctx = canvas.getContext("2d"); ctx.drawImage(video, 0, 0);
-            return [...ctx.getImageData(Math.floor(canvas.width * 0.8), Math.floor(canvas.height * 0.7), 1, 1).data];
-          };
+          const readPcm = () => decodedAudio(analyser, audio).rms;
           await checkpoint("initial-viewer", true);
-          for (const [silent, published, observed] of [
+          if (config.tone_app) await observeAudioRoutes(originalPeer, originalGeneration, audio, analyser);
+          else for (const [silent, published, observed] of [
             [true, "alternate-host", "alternate-viewer"],
             [false, "restored-host", "restored-viewer"],
           ]) {
@@ -921,10 +1077,7 @@
             await focusQaWindow();
             await check(silent ? "Viewer decodes the silent alternate source" : "Viewer resumes original pixels and PCM without reconnect", async () => {
               const before = await snapshot();
-              await until(() => {
-                const pixel = readPixel();
-                return silent ? pixel[2] > 140 && pixel[0] < 80 : pixel[0] > 140 && pixel[2] < 80;
-              }, "replacement source pixels");
+              const pixels = await movingFixturePixels(el("viewer-video"), silent);
               // Drain packets and decoder concealment from the preceding source before measuring.
               await sleep(1500);
               let rms = readPcm();
@@ -937,7 +1090,7 @@
               assert(after.decoded_video_frame_count > before.decoded_video_frame_count + 5
                 && after.received_audio_sample_count > before.received_audio_sample_count + 48000, "Replacement video/audio stream did not advance");
               if (silent) assert(maxRms <= 0.0001, `Original tone leaked into silent source: ${maxRms}`);
-              return { pixel: readPixel(), rms, maxRms, before, after };
+              return { pixels, rms, maxRms, before, after };
             });
             assert(results.at(-1).result === "PASS", "Replacement playback failed");
             await checkpoint(observed, true);
@@ -945,13 +1098,18 @@
           await checkpointWait("closure-host");
           await focusQaWindow();
           await check("Source closure stops new decoded media without replacing the viewer", async () => {
-            await sleep(1500); const before = await snapshot();
-            await sleep(1500); const after = await snapshot();
-            assert(after.decoded_video_frame_count === before.decoded_video_frame_count, "Viewer continues decoding after source closure");
+            await sleep(1500);
+            await focusQaWindow();
+            const before = await snapshot();
+            const pcm = await sampleRouteAudio("closed", audio, analyser);
+            const after = await snapshot();
+            evidence.closureAudio = { ...pcm, observation: await audioObservation(audio, analyser) };
+            assert(after.decoded_video_frame_count === before.decoded_video_frame_count
+              && after.received_audio_packet_count === before.received_audio_packet_count,
+              "Viewer continues receiving media after source closure");
             assert(peers.at(-1) === originalPeer && after.viewer_generation === originalGeneration, "Source closure replaced viewer peer");
-            const rms = readPcm();
-            assert(rms <= 0.0001, `Tone persists after source closure: ${rms}`);
-            return { before, after, rms };
+            assert(pcm.maxRms <= 0.0001, `Tone persists after source closure: ${pcm.maxRms}`);
+            return { before, after, ...pcm };
           });
         }
         await check("Native viewer sound controls preserve mute state", async () => {

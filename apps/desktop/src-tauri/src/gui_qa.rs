@@ -112,6 +112,8 @@ pub(crate) struct Configuration {
     native_source_id: Option<String>,
     expected_source_id: Option<String>,
     native_alternate_source_id: Option<String>,
+    silent_app: Option<String>,
+    tone_app: Option<String>,
     native_audio: bool,
     measure_playback: bool,
     video_presets: bool,
@@ -248,6 +250,10 @@ pub(crate) fn gui_qa_checkpoint(
             | "preset-high-viewer"
             | "preset-standard-host"
             | "preset-standard-viewer"
+            | "follow-host"
+            | "follow-viewer"
+            | "off-host"
+            | "off-viewer"
             | "alternate-host"
             | "alternate-viewer"
             | "restored-host"
@@ -324,6 +330,8 @@ pub(crate) fn plugin() -> TauriPlugin<tauri::Wry> {
                         .is_ok_and(|value| value == "true"),
                     measure_playback: std::env::var("VIDEO_P2P_GUI_QA_MEASURE")
                         .is_ok_and(|value| value == "true"),
+                    silent_app: std::env::var("VIDEO_P2P_GUI_QA_SILENT_APP").ok(),
+                    tone_app: std::env::var("VIDEO_P2P_GUI_QA_TONE_APP").ok(),
                     native_audio: std::env::var("VIDEO_P2P_GUI_QA_NATIVE_AUDIO")
                         .is_ok_and(|value| value == "true"),
                 },
