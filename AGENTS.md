@@ -59,6 +59,12 @@ If the user requests a specific task, perform it and update its status. Otherwis
 - For code defects, `FIXED` means an implementation exists with a fixing commit and regression evidence; `CLOSED` additionally requires the stated verification. For environment issues, record repair commands and verification rather than inventing a code fix/version. A passing retry, planned rewrite, workaround, or unreproduced failure alone does not close a bug. Preserve closed entries with their fixing version/commit where applicable and verification evidence.
 - Bugs affecting required release scenarios block the version gate while unresolved, including deferred bugs. After replacement work, rerun the original scenario or a documented equivalent for the new implementation before closing the entry.
 
+## Stage Branches and Integration
+
+- Work on each [milestone](todo.md#ordered-feature-milestones) in a dedicated branch named `stage/m1` through `stage/m7`. Start from current `origin/master`. Before resuming a stage, merge current master into its branch. Keep unrelated stages separate. Use a separate topic branch for standalone baseline fixes.
+- Commit and test on the branch. Integrate completed work into `master` only through a pull request from that branch after the required GitHub Actions checks pass on the current base. Never push directly to master, force-push it, delete it or bypass its protection. Obtain authorization for remote operations as described below.
+- Record remaining acceptance checks for any partial stage. Merging does not complete the milestone or authorize a tag. Apply the full release gate to the integrated commit before tagging.
+
 ## Commits, Versions, and Git Tags
 
 - The current project baseline is **`0.1.0`**. Keep the major version at **`0`** while the planned MVP is incomplete. Advance to `1.0.0` only after the required TODO scope, release/distribution work, and full QA pass; later versions follow SemVer compatibility rules.

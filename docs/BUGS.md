@@ -17,7 +17,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | Bug | Owning feature | Priority | Status | Kind | Next action |
 | --- | --- | --- | --- | --- | --- |
 | [BUG-028](#bug-028-debian-viewer-cannot-create-a-webrtc-peer) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P1 | INVESTIGATING | Linux viewer capability/setup failure | Isolate the playback stall after Stop and verify repeated connections on Debian |
-| [BUG-034](#bug-034-debian-webkit-helpers-depend-on-the-build-directory) | [M7-F1](../todo.md#m7--installable-distribution) | P1 | INVESTIGATING | Debian package startup failure | Build WebKit for its installed prefix and verify startup without the build tree |
+| [BUG-034](#bug-034-debian-webkit-helpers-depend-on-the-build-directory) | [M7-F1](../todo.md#m7--installable-distribution) | P1 | INVESTIGATING | Debian package startup failure | Verify installed helpers and launcher startup without the build tree |
 | [BUG-025](#bug-025-macos-browser-gate-intermittently-fails-media-or-process-cleanup) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | INVESTIGATING | Test/environment failure; cleanup race repaired | Investigate remaining Chrome audio/display failures using retained diagnostics |
 | [BUG-027](#bug-027-audio-selection-regression-observes-no-capture-stop) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | OPEN | Test failure; cause unknown | Retain selected/catalog source identities around host preparation and reproduce the missing stop |
 | [BUG-029](#bug-029-mdns-regression-fails-during-peer-teardown) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | OPEN | Transport teardown failure; cause unknown | Reproduce SCTP reset error after the mDNS connection assertion |
@@ -26,7 +26,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | [BUG-036](#bug-036-low-native-video-publication-during-hidden-viewer-startup) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native startup or fixture behavior | Compare source updates, capture and publication while the viewer is hidden |
 | [BUG-037](#bug-037-native-playback-measurement-ends-early) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native QA measurement interrupted | Compare partial samples and visibility on recurrence |
 | [BUG-039](#bug-039-initial-native-audio-has-no-detectable-tone) | [M1-F3](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | BLOCKED | Inconclusive audio measurement | Repeat in a dedicated foreground session with audio diagnostics |
-| [BUG-041](#bug-041-macos-dmg-packaging-stops-before-compression) | [M7-F1](../todo.md#m7--installable-distribution) | P2 | OPEN | Local packaging failure | Retain verbose bundler output and verify automatic image creation and detach |
+| [BUG-041](#bug-041-macos-dmg-packaging-stops-before-compression) | [M7-F1](../todo.md#m7--installable-distribution) | P2 | INVESTIGATING | Local packaging failure | Retain verbose bundler output and verify automatic image creation and detach |
 
 ### BUG-028: Debian Viewer Cannot Create a WebRTC Peer
 
@@ -43,8 +43,8 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 
 - **Scope** — P1, INVESTIGATING, M7-F1, Debian 13 amd64 `0.1.0` private WebKitGTK runtime introduced in `47739d1`. Observed December 21 on the installed launcher and the extracted BUG-028 archive.
 - **Reproduction** — Start `/usr/bin/desktop-app` in a desktop session without the original WebKit build tree. Both launches failed before the window appeared. WebKit looked for `WebKitNetworkProcess` under the builder's missing `runtime/libexec/webkit2gtk-4.1` directory even though the helper existed under the package prefix.
-- **Cause** — [The build script](../scripts/build-linux-webkit.sh) uses the temporary runtime directory as the CMake install prefix. WebKitGTK 2.54.3 consults `WEBKIT_EXEC_PATH` only in developer mode in `Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp`. Release builds use the compiled helper directory. Testing on the build machine can hide the defect. A temporary link from the missing runtime path to the matching installed engine allowed both clients to start for BUG-028 investigation.
-- **Next action and closure** — Stage WebKit with its final install prefix and invalidate incompatible cached runtimes. Verify the [package](DISTRIBUTION.md#local-packaging-and-verification) in a clean Debian session without access to the build tree or a compatibility link. Confirm startup and that both helpers execute from the installed package.
+- **Cause** — [The build script](../scripts/build-linux-webkit.sh) originally used the temporary runtime directory as the CMake install prefix. WebKitGTK 2.54.3 consults `WEBKIT_EXEC_PATH` only in developer mode in `Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp`. Release builds use the compiled helper directory. Testing on the build machine can hide the defect. A temporary link from the missing runtime path to the matching installed engine allowed both clients to start for BUG-028 investigation.
+- **Next action and closure** — The build now stages the final prefix with `DESTDIR`, rejects legacy caches and checks both running helper paths in a fresh Debian container. Portable tests cover stale prefix metadata. The rebuilt package still needs hosted execution. Verify the [package](DISTRIBUTION.md#local-packaging-and-verification) in a clean Debian session without access to the build tree or a compatibility link. Confirm startup and that both helpers execute from the installed package.
 
 ### BUG-025: macOS Browser Gate Intermittently Fails Media or Process Cleanup
 
@@ -102,8 +102,9 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 
 ### BUG-041: macOS DMG Packaging Stops Before Compression
 
-- **Scope** — P2, OPEN, M7-F1, untagged `0.1.0` at `51c0b08`, macOS 27.3.1 arm64, Tauri CLI 2.10.1. One observed failure on December 23.
+- **Scope** — P2, INVESTIGATING, M7-F1, untagged `0.1.0` at `51c0b08`, macOS 27.3.1 arm64, Tauri CLI 2.10.1. One observed failure on December 23.
 - **Reproduction** — Run the [macOS arm64 distribution command](DISTRIBUTION.md#local-packaging-and-verification) with a fresh output directory. Expect a verified compressed installer, an unmounted volume and collected metadata. Tauri signed the app but reported `error running bundle_dmg.sh`. A writable image remained mounted with the correct app and Applications link. The failing subcommand and any effect of desktop activity are unknown.
+- **December 23 follow-up** — The distribution wrapper now uses Tauri CI mode and tracked icons. One local arm64 run produced a DMG automatically. Signature, architecture, `hdiutil verify` and SHA-256 checks passed and no VideoP2P mount remained. The previous failure is still unexplained. Window focus was uncontrolled and is not evidence of a defect.
 - **Recovery and closure** — The [development build](DISTRIBUTION.md#local-packaging-and-verification) was recovered manually. Capture verbose Tauri output on recurrence, isolate the failed step and verify the normal wrapper on repeated clean builds, including image verification and no leftover mount. Manual compression does not establish an automatic fix.
 
 ## Closed Issues

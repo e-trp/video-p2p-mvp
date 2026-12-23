@@ -1,6 +1,16 @@
 # Desktop Installer Builds
 
-The **Desktop installers** workflow builds development installers on demand:
+The [Desktop installers workflow](../.github/workflows/distribution.yaml) separates development artifacts, GitHub Releases and GitHub Packages.
+
+| Trigger | Result |
+| --- | --- |
+| Pull request to protected `master` | Required Rust CI checks on Ubuntu, macOS and Debian. Keep each [stage on its own branch](../AGENTS.md#stage-branches-and-integration). |
+| Merge into `master` | Actions artifacts for both macOS installers and the Linux amd64 signaling server. No publication. |
+| Manual run with blank `release_tag` | The same artifacts plus a Debian installer and clean installation check. |
+| Push an approved `v*` tag or supply it to the manual run | Full builds, Rust CI for that commit, checksums and a draft GitHub Release. |
+| Maintainer publishes the Release | Build and test a versioned server image from the released binary, then push to GHCR. |
+
+The full installer matrix includes the following platforms.
 
 | Artifact platform | Build environment | Installer |
 | --- | --- | --- |
@@ -12,7 +22,7 @@ The workflow uses Tauri CLI `2.10.1`. Rust stable and OS packages can change bet
 
 ## Build and Download
 
-After the workflow is pushed to the default branch:
+For a full development build, including the expensive WebKit compilation, use the following procedure.
 
 1. Open **Actions → Desktop installers → Run workflow**.
 2. Choose the branch. Leave **release_tag** empty for development builds.
@@ -43,11 +53,16 @@ sha256sum -c SHA256SUMS-linux-amd64.txt
 
 macOS installers use an ad-hoc signature (`APPLE_SIGNING_IDENTITY=-`) and are **not notarized**. The script checks the application signature, executable architecture and disk image integrity. These checks do not establish installation, Screen Recording permissions or media playback. Gatekeeper can require explicit approval in Privacy & Security. Developer ID signing/notarization remains M7-F2; no Apple credentials are required by this workflow.
 
-The Linux platform override selects `deb` and declares mandatory runtime `Depends`: `wmctrl` for the X11 source catalog, WebKitGTK API 4.1 (>= 2.38), and `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`, and `gstreamer1.0-nice`. These supply playback/audio conversion, RTP, WebRTC/DTLS/SRTP, H.264 decoding and ICE plugins, which are loaded dynamically and cannot be inferred from executable linkage alone. Tauri also adds GTK/WebKit runtime dependencies. Transitive libraries are resolved by APT; build tools and development headers are not application dependencies. Debian 13 amd64 is now the build baseline for the private WebKit runtime. This raises the runtime baseline from the former Debian 12 build; Debian 12 and Ubuntu are not supported by this package without separate builds and verification. Existing session preferences retain the same format and location. The workflow checks Debian package architecture and the generated archive's mandatory dependency entries, then displays metadata/content. Missing entries, alternative-only dependencies and weakened configured version bounds fail the build. The workflow additionally extracts the final archive and verifies that its own WebKit and JavaScriptCore libraries are loaded, constructs a WebRTC peer, and requires H.264/Opus in its offer under Xvfb. A missing runtime or missing API fails the job before installer upload. This capability gate does not replace decoded media acceptance.
+The Linux platform override selects `deb` and declares mandatory runtime `Depends`: `wmctrl` for the X11 source catalog, WebKitGTK API 4.1 (>= 2.38), and `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`, and `gstreamer1.0-nice`. These supply playback/audio conversion, RTP, WebRTC/DTLS/SRTP, H.264 decoding and ICE plugins, which are loaded dynamically and cannot be inferred from executable linkage alone. Tauri also adds GTK/WebKit runtime dependencies. Transitive libraries are resolved by APT; build tools and development headers are not application dependencies. Debian 13 amd64 is now the build baseline for the private WebKit runtime. This raises the runtime baseline from the former Debian 12 build; Debian 12 and Ubuntu are not supported by this package without separate builds and verification. Existing session preferences retain the same format and location. The workflow checks Debian package architecture and the generated archive's mandatory dependency entries, then displays metadata/content. Missing entries, alternative-only dependencies and weakened configured version bounds fail the build. After upload, a separate job installs the checksummed archive with APT in a fresh Debian 13 container. It checks mapped WebKit and JavaScriptCore libraries, both running helpers and an H.264/Opus WebRTC offer under Xvfb. A failed installation check blocks draft creation even if the build artifact is available. This capability gate does not replace decoded media acceptance.
 
 Linux packages include a private GTK3 WebKitGTK 2.54.3 built with WebRTC enabled, its helper processes, and the matching source archive and build script. `scripts/build-linux-webkit.sh` verifies the pinned upstream source SHA-256; CI caches only the installed runtime and source. `scripts/bundle-linux-webkit.py` installs them under `/usr/lib/video-p2p/webkit`, relocates the application binary beside them, and generates a launcher that selects the private libraries and sets paths for the helpers and injected bundle. System WebKit is preserved. `dpkg-shlibdeps` derives the additional runtime dependencies from every packaged ELF. The source archive, including upstream license notices, is under `/usr/share/doc/video-p2p/webkit`.
 
-**Known startup failure** — The tested Release runtime resolves its helper executables relative to the compiled install prefix. The launcher’s `WEBKIT_EXEC_PATH` does not override this path. An extracted-archive check on the builder can find the original helpers even when a clean installation would fail. Verify startup on a machine without the build tree and confirm that both `WebKitNetworkProcess` and `WebKitWebProcess` run from `/usr/lib/video-p2p/webkit/libexec/webkit2gtk-4.1`. Record a missing helper as [BUG-034](BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) before attempting playback.
+For [BUG-034](BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory), CMake uses the final prefix `/usr/lib/video-p2p/webkit` and stages installation with `DESTDIR`. Old caches with a temporary prefix are rejected. Release WebKit resolves helper executables using the compiled path. Run the following check on a clean Debian 13 test system after installing the package. Verify the actual desktop launcher separately without the build tree or compatibility links.
+
+```bash
+sudo apt install python3-gi gir1.2-webkit2-4.1 xvfb xauth dbus-x11
+xvfb-run -a dbus-run-session -- python3 -I scripts/test-linux-webkit.py /usr/lib/video-p2p/webkit
+```
 
 The Debian 13 system WebKitGTK builds tested under [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) lacked `RTCPeerConnection`. Installing GStreamer packages alone cannot add the missing engine code. Run the [Debian viewer check](QA_CHECKLIST.md#debian-viewer-reconnect) against the packaged launcher to test playback and reconnect.
 
@@ -68,11 +83,23 @@ This installs the private engine and its runtime dependencies. Use the launcher 
 
 ## Draft GitHub Release
 
-The default path never creates a tag or a Release. The optional **release_tag** input prepares a draft for an **existing QA-approved annotated tag**, such as `v0.2.0`, after the [full-project release gate](QA_CHECKLIST.md#full-project-qa-and-version-gate) passes. The current untagged `0.1.0` development baseline has not passed that gate; use artifacts now.
+Only an existing, QA-approved annotated tag may produce a draft. The untagged `0.1.0` baseline still has open [release checks](QA_CHECKLIST.md#full-project-qa-and-version-gate). The workflow never creates tags or certifies manual QA. Use the repository version policy for releases. The validator also understands `vX.Y.Z-alpha.N` and `vX.Y.Z-beta.N` with a positive sequence number for any separately approved preview. Both mark the draft as a pre-release and disable Latest. The full version appears in manifests, lockfiles and Tauri version. The macOS bundle build number stays numeric. Debian uses `~alpha.N` or `~beta.N` internally for correct upgrade order.
 
-The prepare job resolves the selected source once, checks all first-party manifest/bundle versions and both required lockfiles, and rejects a missing, lightweight, mismatched-version or mismatched-commit tag. All three builds check out that exact commit. After all builds and cleanups succeed, a separate job downloads their artifacts, verifies their checksums and creates a **draft** Release with `gh release create --verify-tag --draft`. Only that job has `contents: write`; it uses GitHub's built-in token and needs no personal token. It never publishes automatically or replaces an existing Release/assets. A rerun for an existing Release fails instead of overwriting it; successful build artifacts remain downloadable.
+The prepare job resolves one commit, validates versions and rejects missing, lightweight, mismatched or misplaced tags. All jobs use that commit. The draft job requires the complete file set, exact checksums, clean installer sources and matching tag, commit and platform metadata. It alone gets `contents: write`. It runs `gh release create --verify-tag --draft` and refuses to replace an existing release. Inspect assets, add QA evidence and platform limitations, and use **Publish release** only when authorized.
 
-Before enabling the tag path, the tagged source must contain this workflow and its scripts. Workflow validation checks tag identity/version; it does not independently certify the human QA record. Follow the repository's tagging policy, inspect all installers and update the draft notes with supported OS versions and the QA record before **Publish release**. Pushing a tag alone does not trigger this manual workflow.
+## GitHub Packages
+
+The [image workflow](../.github/workflows/signaling-image.yaml) runs when a maintainer publishes a release or pre-release. It checks the release channel, downloads `signaling-server_linux-amd64`, `build-server.json` and `SHA256SUMS-server.txt`, verifies source and integrity and runs a two-client pairing and SDP relay test. It uses the built-in token with `packages: write` to push `ghcr.io/e-trp/signaling-server:VERSION` without the leading `v`. The workflow leaves `latest` untouched and rejects an existing version. The image links to this repository through its OCI source label. After first publication, verify the repository link and visibility in **Packages → signaling-server → Package settings**. Public repository visibility does not guarantee anonymous image pulls.
+
+For a local test with Docker, use the following commands from the repository root. The build targets the Docker host architecture. Hosted release artifacts require Linux amd64. No registry login is needed for this test.
+
+```bash
+docker build -f ci/signaling/build.Dockerfile --output type=local,dest=artifacts/server .
+bash scripts/build-signaling-image.sh artifacts/server/signaling-server video-p2p-check
+docker run --rm --read-only --cap-drop=ALL -p 127.0.0.1:7000:7000 video-p2p-check
+```
+
+For a published version, replace `video-p2p-check` in the last command with the versioned GHCR image. Signaling is unauthenticated. Keep it on loopback or use a trusted network. See [networking](NETWORKING.md).
 
 ## Local Packaging and Verification
 

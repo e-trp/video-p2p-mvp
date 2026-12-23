@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
+PREFIX = "/usr/lib/video-p2p/webkit"
 VERSION = "2.54.3"
 SOURCE_SHA = "2779c1b46f88762e8400650271ba14452dc4e30b37059981552d8b562b7d0862"
 REQUIRED = (
@@ -18,7 +19,7 @@ REQUIRED = (
 )
 LAUNCHER = '''#!/bin/sh
 set -eu
-# Resolve relative to the installed launcher, also allowing extracted-package QA.
+# Release WebKit also requires its compiled helper directory at the installed prefix.
 base="$(CDPATH= cd -- "$(dirname -- "$0")/../lib/video-p2p" && pwd)"
 export LD_LIBRARY_PATH="$base/webkit/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export WEBKIT_EXEC_PATH="$base/webkit/libexec/webkit2gtk-4.1"
@@ -28,7 +29,7 @@ exec "$base/desktop-app" "$@"
 
 
 def validate_runtime(runtime, source):
-    expected = dict(version=VERSION, source_sha256=SOURCE_SHA, webrtc=True, gtk=3)
+    expected = dict(version=VERSION, source_sha256=SOURCE_SHA, webrtc=True, gtk=3, prefix=PREFIX)
     if json.loads((runtime / "video-p2p-runtime.json").read_text()) != expected:
         raise ValueError("Unrecognized WebKit build provenance")
     with source.open("rb") as stream:
@@ -80,7 +81,10 @@ def bundle(package, runtime, source):
         control = tree / "DEBIAN/control"
         lines = control.read_text().splitlines()
         for index, line in enumerate(lines):
-            if line.startswith("Depends:"):
+            if line.startswith("Version: "):
+                # Debian sorts a tilde before the corresponding final release.
+                lines[index] = line.replace("-alpha.", "~alpha.").replace("-beta.", "~beta.")
+            elif line.startswith("Depends:"):
                 entries = line.removeprefix("Depends:").strip().split(", ")
                 entries += dependencies.removeprefix("shlibs:Depends=").split(", ")
                 entries += ["bubblewrap", "xdg-dbus-proxy"]

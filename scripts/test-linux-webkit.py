@@ -55,6 +55,16 @@ def probe(runtime):
     window.show_all()
     GLib.timeout_add_seconds(30, lambda: (Gtk.main_quit(), False)[1])
     Gtk.main()
+    if result["success"]:
+        helpers = runtime / "libexec/webkit2gtk-4.1"
+        missing = {helpers / name for name in ("WebKitNetworkProcess", "WebKitWebProcess")}
+        for executable in Path("/proc").glob("[0-9]*/exe"):
+            try:
+                missing.discard(executable.readlink())
+            except (FileNotFoundError, PermissionError):
+                continue
+        if missing:
+            raise RuntimeError(f"Missing running packaged WebKit helpers: {missing}")
     window.destroy()
     result["webkit_version"] = ".".join(str(fn()) for fn in
         (WebKit2.get_major_version, WebKit2.get_minor_version, WebKit2.get_micro_version))

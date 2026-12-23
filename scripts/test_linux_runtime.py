@@ -25,9 +25,14 @@ class RuntimeTests(unittest.TestCase):
                 file = engine / name
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(b"fixture")
-            (engine / "video-p2p-runtime.json").write_text(json.dumps(dict(
-                version=runtime.VERSION, source_sha256=digest, webrtc=True, gtk=3)))
+            metadata = dict(version=runtime.VERSION, source_sha256=digest, webrtc=True, gtk=3)
+            manifest = engine / "video-p2p-runtime.json"
             with patch.object(runtime, "SOURCE_SHA", digest):
+                for invalid in [metadata, dict(metadata, prefix="/tmp/build/runtime")]:
+                    manifest.write_text(json.dumps(invalid))
+                    with self.assertRaisesRegex(ValueError, "provenance"):
+                        runtime.validate_runtime(engine, source)
+                manifest.write_text(json.dumps(dict(metadata, prefix="/usr/lib/video-p2p/webkit")))
                 runtime.validate_runtime(engine, source)
                 source.write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError, "checksum"):

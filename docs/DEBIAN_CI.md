@@ -1,6 +1,6 @@
 # Debian Container Checks
 
-The `Debian 13 container / Rust and Tauri` GitHub Actions job runs on pushes and pull requests alongside the Ubuntu/macOS matrix. Its application checks execute inside Debian 13 (`trixie`), including the separate Tauri workspace. The same image and command can run locally with Docker Engine or Docker Desktop.
+The `Debian 13 container / Rust and Tauri` GitHub Actions job runs on pushes to master, pull requests and release tag validation alongside the Ubuntu/macOS matrix. Its application checks execute inside Debian 13 (`trixie`), including the separate Tauri workspace. The same image and command can run locally with Docker Engine or Docker Desktop.
 
 ## Local Run
 
@@ -24,7 +24,7 @@ The default architecture follows the Docker engine: typically arm64 on Apple Sil
 
 - Format validation and strict Clippy for both Rust workspaces.
 - Root and desktop Rust tests, including root doctests and the playback/capture probe example tests.
-- Node viewer lifecycle/probe-cleanup tests and portable Python native-runner/distribution tests.
+- Node viewer lifecycle/probe-cleanup tests and portable Python native-runner, distribution and private WebKit runtime tests.
 - A linked Tauri executable with `gui-qa`, followed by real WebKitGTK startup in Xvfb, D-Bus and Openbox.
 
 The desktop smoke reuses the existing `window-visibility` GUI scenario. Initial-render evidence records `webRtcAvailable`; the QA peer observer is guarded so a WebKitGTK build without WebRTC can still run shell checks. It verifies production IPC, the rendered initial state, restoration of a deliberately hidden window without changing the session, and absence of unhandled frontend errors. A zero exit code without a complete three-check PASS report is a failure. The runner uses isolated preferences, a 90-second application timeout and cleanup of its own process groups. It does not connect to a signaling service or capture user content.

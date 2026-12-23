@@ -2,7 +2,16 @@ name: Rust CI
 
 on:
   push:
+    branches: [master]
   pull_request:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   debian:
@@ -13,7 +22,10 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - name: Build Debian test image
         run: docker build --pull -f ci/debian/Dockerfile -t video-p2p-debian-ci .
       - name: Check both workspaces and start the desktop app
@@ -38,7 +50,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable

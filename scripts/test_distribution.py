@@ -2,7 +2,9 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -42,6 +44,7 @@ class DistributionTests(unittest.TestCase):
         lock = 'version = 4\n[[package]]\nname = "core"\nversion = "0.1.0"\n'
         (self.root / "Cargo.lock").write_text(lock)
         (self.desktop / "Cargo.lock").write_text(lock)
+        (self.root / ".gitignore").write_text("/bundle/\n/output/\n")
         self.git("init", "-q")
         self.git("config", "user.email", "test@example.invalid")
         self.git("config", "user.name", "Distribution Test")
@@ -59,7 +62,7 @@ class DistributionTests(unittest.TestCase):
         path.write_bytes(content)
         return path
 
-    def collect(self, target="macos-arm64"):
+    def collect(self, target="macos-arm64", tag=""):
         # The fixture has real files/git history; compiler versions are irrelevant to integrity.
         original = subprocess.check_output
 
@@ -69,7 +72,7 @@ class DistributionTests(unittest.TestCase):
             return original(args, **kwargs)
 
         with patch("distribution.subprocess.check_output", side_effect=command), \
-                patch.dict("os.environ", {"RELEASE_TAG": ""}):
+                patch.dict("os.environ", {"RELEASE_TAG": tag}):
             distribution.collect(self.root, self.bundle, self.output, target)
 
     def test_development_and_annotated_release_resolve_same_commit(self):
@@ -78,6 +81,66 @@ class DistributionTests(unittest.TestCase):
         release = distribution.validate(self.root, "v0.1.0")
         self.assertEqual(development["commit"], release["commit"])
         self.assertEqual(release["tag"], "v0.1.0")
+
+    def test_release_channel_and_version_outputs(self):
+        for suffix in ("", "-alpha.1", "-beta.12"):
+            version = "0.1.0" + suffix
+            tag = "v" + version
+            for path in self.root.rglob("Cargo.*"):
+                path.write_text(path.read_text().split('version = "')[0] + f'version = "{version}"\n')
+            config = self.desktop / "tauri.conf.json"
+            data = json.loads(config.read_text())
+            data["version"] = version
+            config.write_text(json.dumps(data))
+            self.git("commit", "-qam", "Version fixture", "--allow-empty")
+            self.git("tag", "-a", tag, "-m", "Approved fixture")
+            output = self.root / "bundle/github-output"
+            output.parent.mkdir(exist_ok=True)
+            output.write_text("")
+            with patch.dict("os.environ", {"GITHUB_OUTPUT": str(output)}):
+                subprocess.run([sys.executable, "-B", distribution.__file__, "--root", str(self.root),
+                                "validate", "--tag", tag], check=True, stdout=subprocess.PIPE)
+            self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()),
+                             dict(version=version, sha=self.git("rev-parse", "HEAD"), tag=tag,
+                                  prerelease="true" if suffix else "false"))
+
+    def test_reject_invalid_prerelease_versions(self):
+        config = self.desktop / "tauri.conf.json"
+        data = json.loads(config.read_text())
+        for version in ("00.1.0", "0.1.0-rc.1", "0.1.0-beta", "0.1.0-alpha.0", "0.1.0-beta.01"):
+            data["version"] = version
+            config.write_text(json.dumps(data))
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "MAJOR"):
+                distribution.validate(self.root)
+
+    def test_complete_release_requires_exact_sources_files_and_checksums(self):
+        tag = "v0.1.0"
+        self.git("tag", "-a", tag, "-m", "Fixture")
+        binary = self.installer("bin", b"wrong architecture")
+        assets = self.output / "assets"
+        with self.assertRaisesRegex(ValueError, "ELF"):
+            distribution.collect_server(self.root, binary, assets, tag)
+        binary.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00")
+        distribution.collect_server(self.root, binary, assets, tag)
+        distribution.verify_assets(self.root, assets, tag, server_only=True)
+        with self.assertRaisesRegex(ValueError, "Source mismatch"):
+            distribution.verify_assets(self.root, assets, "", server_only=True)
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            distribution.verify_assets(self.root, assets, tag)
+        for target, ext in distribution.PLATFORMS.items():
+            self.output = assets.parent / target
+            self.installer(ext)
+            self.collect(target, tag)
+            shutil.copytree(self.output, assets, dirs_exist_ok=True)
+        distribution.verify_assets(self.root, assets, tag)
+        extra = assets / "extra"
+        extra.write_text("unexpected")
+        with self.assertRaisesRegex(ValueError, "Unexpected"):
+            distribution.verify_assets(self.root, assets, tag)
+        extra.unlink()
+        (assets / distribution.SERVER).write_bytes(b"modified")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            distribution.verify_assets(self.root, assets, tag)
 
     def test_missing_lightweight_and_wrong_commit_tags_fail(self):
         with self.assertRaises(subprocess.CalledProcessError):

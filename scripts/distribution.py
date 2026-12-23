@@ -49,9 +49,11 @@ def validate(root, tag=""):
     """Reject mismatched versions or tags; an absent tag means a development build."""
     config = json.loads((root / "apps/desktop/src-tauri/tauri.conf.json").read_text())
     version = config["version"]
-    if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
-        raise ValueError("Expected a MAJOR.MINOR.PATCH application version")
-    if config["bundle"]["macOS"]["bundleVersion"] != version:
+    number = r"(?:0|[1-9][0-9]*)"
+    pattern = rf"{number}\.{number}\.{number}(?:-(?:alpha|beta)\.[1-9][0-9]*)?"
+    if not re.fullmatch(pattern, version):
+        raise ValueError("Expected MAJOR.MINOR.PATCH with optional -alpha.N or -beta.N")
+    if config["bundle"]["macOS"]["bundleVersion"] != version.split("-")[0]:
         raise ValueError("macOS bundleVersion differs from application version")
     manifests = sorted(root.glob("crates/*/Cargo.toml")) + [
         root / "apps/cli/Cargo.toml", root / "apps/desktop/src-tauri/Cargo.toml"]
@@ -108,12 +110,68 @@ def collect(root, bundle_dir, output, target):
         "limitations": "Development build. Linux requires Debian 13 amd64 and includes a private WebRTC runtime; capture/encoding and full release acceptance remain incomplete.",
     })
     (output / f"build-{target}.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    checksums = []
-    for path in sorted(output.iterdir()):
-        with path.open("rb") as source:
-            digest = hashlib.file_digest(source, "sha256").hexdigest()
-        checksums.append(f"{digest}  {path.name}\n")
-    (output / f"SHA256SUMS-{target}.txt").write_text("".join(checksums))
+    write_checksums(output, target)
+
+
+SERVER = "signaling-server_linux-amd64"
+
+
+def checksum(path):
+    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+        raise ValueError(f"Missing or invalid asset: {path}")
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def write_checksums(output, target):
+    lines = [f"{checksum(path)}  {path.name}\n" for path in sorted(output.iterdir())]
+    (output / f"SHA256SUMS-{target}.txt").write_text("".join(lines))
+
+
+def check_server(binary):
+    # The published image and downloadable server both target Linux x86-64.
+    with binary.open("rb") as stream:
+        header = stream.read(20)
+    if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
+        raise ValueError("Expected a little-endian x86-64 ELF signaling server")
+
+
+def collect_server(root, binary, output, tag):
+    check_server(binary)
+    metadata = validate(root, tag)
+    metadata.update(platform="linux-amd64", binary=SERVER)
+    output.mkdir(parents=True, exist_ok=False)
+    shutil.copyfile(binary, output / SERVER)
+    (output / "build-server.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    write_checksums(output, "server")
+
+
+def verify_assets(root, directory, tag, server_only=False):
+    """Check known filenames, exact bytes and source identity before publication."""
+    metadata = validate(root, tag)
+    targets = {"server": [SERVER, "build-server.json"]}
+    if not server_only:
+        for target, ext in PLATFORMS.items():
+            targets[target] = [f"VideoP2P_{metadata['version']}_{target}.{ext}", f"build-{target}.json",
+                               f"desktop-{target}.Cargo.lock", f"root-{target}.Cargo.lock"]
+    expected = set()
+    for target, files in targets.items():
+        name = f"SHA256SUMS-{target}.txt"
+        expected.update([name, *files])
+        lines = [f"{checksum(directory / file)}  {file}" for file in sorted(files)]
+        if (directory / name).is_symlink() or (directory / name).read_text().splitlines() != lines:
+            raise ValueError(f"Invalid checksum manifest for {target}")
+        info = json.loads((directory / files[1]).read_text())
+        if any(info.get(k) != v for k, v in metadata.items()):
+            raise ValueError(f"Source mismatch for {target}")
+        if target == "server":
+            check_server(directory / SERVER)
+            if info.get("binary") != SERVER or info.get("platform") != "linux-amd64":
+                raise ValueError("Unexpected server identity")
+        elif info.get("platform") != target or info.get("installer") != files[0] or info.get("source_dirty") is not False:
+            raise ValueError(f"Unexpected installer identity or modified source for {target}")
+    if {path.name for path in directory.iterdir()} != expected:
+        raise ValueError("Unexpected release assets")
 
 
 def main():
@@ -128,6 +186,13 @@ def main():
     gather.add_argument("--bundle-dir", type=Path, required=True)
     gather.add_argument("--output", type=Path, required=True)
     gather.add_argument("--platform", choices=PLATFORMS, required=True)
+    server = commands.add_parser("collect-server")
+    server.add_argument("binary", type=Path)
+    server.add_argument("output", type=Path)
+    verify = commands.add_parser("verify-assets")
+    verify.add_argument("directory", type=Path)
+    verify.add_argument("--tag", required=True)
+    verify.add_argument("--server-only", action="store_true")
     args = parser.parse_args()
     if args.command == "validate":
         metadata = validate(args.root, args.tag)
@@ -135,6 +200,12 @@ def main():
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 output.write(f"sha={metadata['commit']}\nversion={metadata['version']}\n")
+                output.write(f"tag={metadata['tag']}\n")
+                output.write(f"prerelease={str('-' in metadata['version']).lower()}\n")
+    elif args.command == "collect-server":
+        collect_server(args.root, args.binary, args.output, os.environ.get("RELEASE_TAG", ""))
+    elif args.command == "verify-assets":
+        verify_assets(args.root, args.directory, args.tag, args.server_only)
     elif args.command == "inspect-deb":
         inspect_debian(args.root, args.package)
     else:

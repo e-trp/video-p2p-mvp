@@ -24,8 +24,9 @@ case "$target:$(uname -s):$(uname -m)" in
   *) echo "Unsupported platform or non-native architecture: $target" >&2; exit 1 ;;
 esac
 
-python3 -B scripts/distribution.py validate
-./scripts/build-desktop-release.sh --bundles "$bundles" -- --locked
+python3 -B scripts/distribution.py validate --tag "${RELEASE_TAG:-}"
+# Use committed assets so packaging cannot dirty the checked-out release tree.
+(cd apps/desktop/src-tauri && CI=true cargo tauri build --ci --bundles "$bundles" -- --locked)
 bundle_dir=apps/desktop/src-tauri/target/release/bundle
 if [[ "$bundle" == dmg ]]; then
   app="$bundle_dir/macos/VideoP2P.app"

@@ -1,10 +1,13 @@
 name: Desktop installers
 
 on:
+  push:
+    branches: [master]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional existing QA-approved annotated tag (vX.Y.Z); blank builds artifacts only'
+        description: 'Optional existing QA-approved annotated tag (vX.Y.Z or vX.Y.Z-alpha.N / beta.N); blank builds artifacts only'
         required: false
         default: ''
         type: string
@@ -13,19 +16,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-installers-${{ inputs.release_tag || github.ref }}
+  group: desktop-installers-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   prepare:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.source.outputs.sha }}
-      version: ${{ steps.source.outputs.version }}
+      tag: ${{ steps.source.outputs.tag }}
+      prerelease: ${{ steps.source.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.release_tag || github.sha }}
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Test distribution guards
@@ -35,8 +40,40 @@ jobs:
       - name: Validate source and optional release tag
         id: source
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
         run: python3 -B scripts/distribution.py validate --tag "$RELEASE_TAG"
+
+  release-tests:
+    needs: prepare
+    if: needs.prepare.outputs.tag != ''
+    uses: ./.github/workflows/rust.yaml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+
+  server:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and test the Linux amd64 signaling server
+        run: |
+          docker build -f ci/signaling/build.Dockerfile --output type=local,dest=artifacts/server .
+          python3 -B scripts/distribution.py collect-server artifacts/server/signaling-server artifacts/assets
+          bash scripts/build-signaling-image.sh artifacts/assets/signaling-server_linux-amd64 video-p2p-check
+          python3 -B scripts/distribution.py verify-assets artifacts/assets --tag "$RELEASE_TAG" --server-only
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-server-${{ needs.prepare.outputs.sha }}
+          path: artifacts/assets/
+          if-no-files-found: error
+          retention-days: 30
 
   build:
     needs: prepare
@@ -44,18 +81,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        platform: ${{ fromJSON((github.event_name == 'workflow_dispatch' || needs.prepare.outputs.tag != '') && '["macos-arm64","macos-x86_64","linux-amd64"]' || '["macos-arm64","macos-x86_64"]') }}
         include:
           - platform: macos-arm64
             runner: macos-15
-            container: ''
           - platform: macos-x86_64
             runner: macos-15-intel
-            container: ''
-          - platform: linux-amd64
-            runner: ubuntu-24.04
-            container: rust:1-trixie
-    runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
+    container: ${{ matrix.platform == 'linux-amd64' && 'rust:1-trixie' || '' }}
     defaults:
       run:
         shell: bash
@@ -109,19 +142,13 @@ jobs:
       - name: Build and inspect the installer
         env:
           BUILD_PLATFORM: ${{ matrix.platform }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           CARGO_BUILD_JOBS: '2'
           VIDEO_P2P_WEBKIT_RUNTIME: artifacts/webkit/runtime
           VIDEO_P2P_WEBKIT_SOURCE: artifacts/webkit/webkitgtk-2.54.3.tar.xz
         run: |
           mkdir -p artifacts/logs
           bash scripts/build-distribution.sh "$BUILD_PLATFORM" artifacts/installers 2>&1 | tee artifacts/logs/build.log
-      - name: Verify WebRTC from the packaged runtime
-        if: matrix.platform == 'linux-amd64'
-        run: |
-          dpkg-deb --extract artifacts/installers/*.deb artifacts/package-check
-          xvfb-run -a dbus-run-session -- python3 -I scripts/test-linux-webkit.py \
-            artifacts/package-check/usr/lib/video-p2p/webkit 2>&1 | tee artifacts/logs/packaged-webrtc.log
       - name: Save installers and checksums
         uses: actions/upload-artifact@v7
         with:
@@ -147,9 +174,34 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  draft-release:
-    if: inputs.release_tag != ''
+  installed-debian:
+    if: github.event_name == 'workflow_dispatch' || needs.prepare.outputs.tag != ''
     needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 20
+    steps:
+      - name: Install inspection tools in a fresh container
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates python3-gi gir1.2-webkit2-4.1 xvfb xauth dbus-x11
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-linux-amd64-${{ needs.prepare.outputs.sha }}
+          path: installer
+      - name: Install the package and check its private helpers and codecs
+        run: |
+          (cd installer && sha256sum --check SHA256SUMS-linux-amd64.txt)
+          apt-get install -y --no-install-recommends ./installer/*.deb
+          xvfb-run -a dbus-run-session -- python3 -I scripts/test-linux-webkit.py /usr/lib/video-p2p/webkit
+
+  draft-release:
+    if: needs.prepare.outputs.tag != ''
+    needs: [prepare, release-tests, server, build, installed-debian]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -161,31 +213,26 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: installer-*-*${{ needs.prepare.outputs.sha }}
-          path: downloaded
-      - name: Verify packages and create a draft only
+          pattern: installer-*-${{ needs.prepare.outputs.sha }}
+          path: release-assets
+          merge-multiple: true
+      - name: Verify the complete asset set and create a draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
           SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
         run: |
-          python3 -B scripts/distribution.py validate --tag "$RELEASE_TAG"
-          mkdir release-assets
-          for platform in macos-arm64 macos-x86_64 linux-amd64; do
-            directory="downloaded/installer-$platform-$SOURCE_SHA"
-            (cd "$directory" && sha256sum --check "SHA256SUMS-$platform.txt")
-            cp "$directory"/* release-assets/
-          done
+          python3 -B scripts/distribution.py verify-assets release-assets --tag "$RELEASE_TAG"
           printf 'Source commit: `%s`\n\n' "$SOURCE_SHA" > release-notes.md
           cat >> release-notes.md <<'NOTES'
-          Development installers for review; this workflow does not certify release QA.
-
-          - macOS: ad-hoc signed, not notarized; Gatekeeper approval is required.
-          - Linux: experimental Debian 13 amd64 package with a private WebRTC runtime. Capture/encoding and full release acceptance remain incomplete.
-          - Signaling is a separate service and is not included in these desktop installers.
-
-          Verify installation, platform support and the project release QA record before publishing.
+          - macOS arm64 and Intel installers use ad-hoc signing without notarization.
+          - The experimental Debian 13 amd64 viewer includes a private WebRTC runtime. Linux hosting is unavailable.
+          - Run signaling-server_linux-amd64 separately on a trusted network. Signaling is unauthenticated.
+          - Verify SHA-256 checksums before installation.
           NOTES
-          gh release create "$RELEASE_TAG" release-assets/* --verify-tag --draft \
+          flags=()
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$RELEASE_TAG" release-assets/* --verify-tag --draft "${flags[@]}" \
             --title "VideoP2P $RELEASE_TAG" --notes-file release-notes.md
