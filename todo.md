@@ -107,6 +107,7 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 
 ## PARTIALLY COMPLETED — INCOMPLETE
 
+- [ ] **BASE-VIEWER-PROBES** — Verify [ordered WebRTC test teardown](docs/BUGS.md#bug-029-mdns-regression-fails-during-peer-teardown) in the M1 pull request on macOS.
 - [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
 - [ ] **M1-F2** — [Video quality presets](docs/USER_GUIDE.md#video-quality) are wired through the desktop picker, saved preferences, native capture and H.264 worker. Balanced survived a desktop restart and the [five live observations](docs/GUI_TAURI.md#video-preset-changes) passed on repeat. Verify initial sound consistently and complete the manual quality checks.
 - [ ] **M1-F3** — [Audio Source](docs/USER_GUIDE.md#audio-source) supports following the video or routing a separate macOS application. Include Audio off overrides both. The [native routing test](docs/GUI_TAURI.md#separate-application-audio) covers isolation, Reset, restart, opt-out and source loss. [Manual permission, output and cleanup checks](docs/QA_CHECKLIST.md#application-audio-routing) remain open.

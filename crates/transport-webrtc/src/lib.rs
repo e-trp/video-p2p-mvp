@@ -148,6 +148,8 @@ struct SharedState {
     local_candidates: Vec<WebRtcSignal>,
     remote_candidate_count: usize,
     local_data_channel_ready: bool,
+    #[cfg(test)]
+    control_channel: std::sync::Weak<webrtc::data_channel::RTCDataChannel>,
     published_video_sample_count: usize,
     published_audio_sample_count: usize,
     encoded_video_frame_count: usize,
@@ -1266,6 +1268,10 @@ fn install_data_channel_callbacks(
     shared: &Arc<Mutex<SharedState>>,
 ) {
     let shared_state = Arc::clone(shared);
+    #[cfg(test)]
+    {
+        shared.lock().unwrap().control_channel = Arc::downgrade(data_channel);
+    }
     data_channel.on_open(Box::new(move || {
         let shared_state = Arc::clone(&shared_state);
         Box::pin(async move {
@@ -1296,6 +1302,45 @@ mod tests {
     use super::{TransportSession, WebRtcConfig};
     use capture_core::{AudioBuffer, VideoFrame, VideoPixelFormat};
     use std::time::Duration;
+
+    pub(super) fn close_connected_pair(host: &mut TransportSession, viewer: &mut TransportSession) {
+        use webrtc::data_channel::data_channel_state::RTCDataChannelState;
+
+        // Peer connection readiness can precede the SCTP handshake. Keep both
+        // associations alive until the viewer observes the host's stream reset.
+        let channel =
+            |peer: &TransportSession| peer.shared.lock().unwrap().control_channel.upgrade();
+        let wait_for = |expected| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                let states =
+                    [&*host, &*viewer].map(|peer| channel(peer).map(|dc| dc.ready_state()));
+                if states == [Some(expected); 2] {
+                    return;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "waiting for {expected:?} control channels, got {states:?}"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait_for(RTCDataChannelState::Open);
+        let control = channel(host).expect("open host control channel");
+        host.runtime.block_on(control.close()).unwrap();
+        wait_for(RTCDataChannelState::Closed);
+
+        host.close().unwrap();
+        viewer.close().unwrap();
+        assert_eq!(
+            host.peer_connection.connection_state(),
+            super::RTCPeerConnectionState::Closed
+        );
+        assert_eq!(
+            viewer.peer_connection.connection_state(),
+            super::RTCPeerConnectionState::Closed
+        );
+    }
 
     #[test]
     fn browser_mdns_answer_connects_through_authenticated_peer_reflexive_checks() {
@@ -1361,8 +1406,7 @@ mod tests {
             "browser-style ICE candidates were exercised"
         );
         assert_eq!(host.snapshot().connection_state, "connected");
-        host.close().unwrap();
-        viewer.close().unwrap();
+        close_connected_pair(&mut host, &mut viewer);
     }
 
     #[test]
@@ -1590,10 +1634,9 @@ mod tests {
         let refreshed = host.snapshot();
         assert_eq!(refreshed.published_keyframe_count, 1);
         assert!(!refreshed.keyframe_request_pending);
-        host.close().unwrap();
+        close_connected_pair(&mut host, &mut viewer);
         assert!(!publisher.keyframe_requested());
         assert!(!host.snapshot().keyframe_request_pending);
-        viewer.close().unwrap();
     }
 
     #[test]

@@ -85,6 +85,8 @@ cargo test -p app-core continuous_encoded_media
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
+To check [BUG-029](BUGS.md#bug-029-mdns-regression-fails-during-peer-teardown) with local UDP sockets, run `cargo test -p transport-webrtc --all-features --lib -- source_timestamps_cross_srtp browser_mdns_answer keyframe_feedback_crosses`. After their media or connectivity assertions, the three paired tests wait for both bootstrap channels to open, close the host channel and require both ends to report closed before closing either peer. Both peer closes must succeed and reach the closed state.
+
 macOS tests encode synthetic frames through the real system codec and verify SPS/PPS/IDR output, compression, frame durations, source resize, and malformed input. They do not request screen-recording access. VideoToolbox requires access to macOS codec services; sandboxed test environments may need to allow those services. Linux tests verify explicit unsupported behavior until a video backend is provided.
 
 Opus tests perform real encode/decode roundtrips and verify output frame counts, packet timestamps, capture gaps, and input validation on both platforms.
