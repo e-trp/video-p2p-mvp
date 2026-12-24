@@ -2641,6 +2641,46 @@ mod tests {
     }
 
     #[test]
+    fn separate_audio_never_restores_as_source_audio_and_loss_stops_the_worker() {
+        let (mut manager, directory, stops) = catalog_regression_host();
+        let original = manager.state.capture_catalog.clone();
+        let app = CaptureSource {
+            id: "macos-application-42-7".into(),
+            kind: CaptureSourceKind::Application,
+            display_name: "Audio fixture".into(),
+            app_name: None,
+            has_audio: true,
+        };
+        manager.state.capture_catalog.sources.push(app.clone());
+        manager
+            .state
+            .capture_selection
+            .as_mut()
+            .unwrap()
+            .include_audio = true;
+        manager.state.audio_application = Some(app.clone());
+        manager.update_ui_preferences(Some(false), None).unwrap();
+        let restarted =
+            SessionManager::new_for_tests(PreferencesStore::from_config_dir(directory.clone()));
+        let saved = restarted.snapshot();
+        assert_eq!(saved.selected_source_id.as_deref(), Some("native-source"));
+        assert!(!saved.selected_source_audio);
+        assert!(saved.audio_application_id.is_none());
+        manager.apply_capture_catalog(failed_catalog(CapturePermissionState::Granted));
+        assert_eq!(manager.snapshot().audio_application_id, Some(app.id));
+        assert_eq!(stops.load(Ordering::SeqCst), 0);
+        manager.apply_capture_catalog(original);
+        let stopped = manager.snapshot();
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        assert_eq!(stopped.capture_runtime_status, "not_started");
+        assert_eq!(stopped.selected_source_id.as_deref(), Some("native-source"));
+        assert!(!stopped.selected_source_audio);
+        assert!(stopped.audio_application_id.is_none());
+        assert!(!manager.reset().selected_source_audio);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn video_quality_changes_require_stopped_capture_and_survive_reset() {
         let (mut manager, directory, stops) = catalog_regression_host();
         assert!(manager.set_video_preset("invalid").is_err());

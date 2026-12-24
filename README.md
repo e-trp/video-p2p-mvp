@@ -7,7 +7,7 @@ The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playb
 ## Current Capabilities
 
 - TCP signaling for one host and one viewer per room, SDP/ICE relay, and late-join replay.
-- Native macOS window/application/display capture. On macOS 13+, [host audio](docs/USER_GUIDE.md#audio-source) can follow the video or come from a separate application. Live verification of the separate route is pending.
+- Native macOS window/application/display capture. On macOS 13+, [host audio](docs/USER_GUIDE.md#audio-source) can follow the video or come from a separate application. The [local audio check](docs/GUI_TAURI.md#separate-application-audio) uses two controlled applications. [One initial tone check](docs/BUGS.md#bug-039-initial-native-audio-has-no-detectable-tone) remains under investigation.
 - Desktop negotiation and continuous H.264/Opus publication work with Auto Refresh off.
 - Desktop viewer video/audio playback, muted startup, explicit sound controls, and lifecycle cleanup.
 - RTCP PLI/FIR keyframe recovery with coalescing, a 500 ms cooldown, and host counters.

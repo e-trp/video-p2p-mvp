@@ -392,6 +392,22 @@ pub(super) use ffi::{ScreenCaptureKitBridge, catalog};
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn separate_audio_requires_a_valid_external_application() {
+        for invalid in [
+            "macos-window-12",
+            "macos-display-2",
+            "macos-application-12-0",
+            "macos-application-0-9",
+            "macos-application-2147483648-2",
+            &format!("macos-application-{}-7", std::process::id()),
+        ] {
+            assert!(crate::runtime_with_application_audio(invalid).is_err());
+        }
+        assert!(crate::runtime_with_application_audio("macos-application-2147483647-7").is_ok());
+    }
+
     #[test]
     fn native_targets_use_os_identity_and_display_for_applications() {
         assert_eq!(

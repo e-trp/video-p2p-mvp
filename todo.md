@@ -21,7 +21,7 @@ Use `[x]` only for fully completed results. `[ ]` marks outstanding work. Runtim
 | Newly completed feature IDs since adopting this policy | M1-F1 — `1/5` for the one-Mac scope |
 | Last passing full-project QA checkpoint | None; automated checks alone do not satisfy manual QA |
 | Next feature milestone | M1, local macOS streaming and media controls. Run the combined checks at the end of the cycle |
-| Release gate | Open; current [bugs](docs/BUGS.md#current-issues), OS/device/network scenarios and distribution acceptance remain outstanding; see the [QA procedures](docs/QA_CHECKLIST.md#choosing-a-check) |
+| Release gate | Open. The December 23 [local checks](docs/GUI_TAURI.md#separate-application-audio) cover the M1 controls. [Initial audio](docs/BUGS.md#bug-039-initial-native-audio-has-no-detectable-tone), [manual macOS checks](docs/QA_CHECKLIST.md#macos-launch-and-permissions) and packaged playback still need verification before a tag. |
 
 Update this checkpoint as feature IDs are completed. Keep ordinary task commits separate. Run full QA at each milestone, before any version tag, and at five newly completed features at the latest. Record the covered IDs and reset the counter only after a passing full QA run. Documentation, refactoring, and fixes do not count as features. Tag only a verified release commit; a docs-only update keeps `0.1.0`.
 
@@ -107,9 +107,10 @@ The [BUG-031 CI repair](docs/BUGS.md#bug-031-debian-ci-resolves-incompatible-tau
 
 ## PARTIALLY COMPLETED — INCOMPLETE
 
+- [ ] **BASE-VIEWER-PROBES** — Verify [ordered WebRTC test teardown](docs/BUGS.md#bug-029-mdns-regression-fails-during-peer-teardown) in the M1 pull request on macOS.
 - [ ] **BASE-DESKTOP-CONTROLS** — The Debian package includes a WebRTC-enabled engine and the player attaches populated streams. [BUG-028](docs/BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) tracks a reproduced Debian playback stall after Stop and Reconnect. Verify repeated video and audio playback in the ordinary package.
-- [ ] **M1-F2** — [Video quality presets](docs/USER_GUIDE.md#video-quality) are wired through the desktop picker, saved preferences, native capture and H.264 worker. Balanced survived a desktop restart. Repeat the [live preset sequence](docs/GUI_TAURI.md#video-preset-changes) at final M1 QA, including Economy and the return to Standard.
-- [ ] **M1-F3** — [Audio Source](docs/USER_GUIDE.md#audio-source) supports following the video or routing a separate macOS application. Include Audio off overrides both. The implementation is built. [Isolation, lifecycle and restart checks](docs/QA_CHECKLIST.md#application-audio-routing) remain for final M1 QA.
+- [ ] **M1-F2** — [Video quality presets](docs/USER_GUIDE.md#video-quality) are wired through the desktop picker, saved preferences, native capture and H.264 worker. Balanced survived a desktop restart and the [five live observations](docs/GUI_TAURI.md#video-preset-changes) passed on repeat. Verify initial sound consistently and complete the manual quality checks.
+- [ ] **M1-F3** — [Audio Source](docs/USER_GUIDE.md#audio-source) supports following the video or routing a separate macOS application. Include Audio off overrides both. The [native routing test](docs/GUI_TAURI.md#separate-application-audio) covers isolation, Reset, restart, opt-out and source loss. [Manual permission, output and cleanup checks](docs/QA_CHECKLIST.md#application-audio-routing) remain open.
 - [ ] **M7-F1** — The [installer workflow](docs/DISTRIBUTION.md) covers macOS arm64/Intel and Debian 13 amd64, provenance, checksums, package inspection and optional draft Releases for existing tags. Resolve [BUG-034](docs/BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory) so the packaged helpers start without the build tree. The current matrix still needs hosted execution and [installation and media acceptance](docs/QA_CHECKLIST.md#packaged-release--manual).
 
 | Outcome | Existing implementation | Required completion |

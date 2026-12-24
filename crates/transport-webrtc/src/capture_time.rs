@@ -218,8 +218,7 @@ mod wire_tests {
                 assert!(!negotiate_extension);
                 assert!(packet.header.extensions.is_empty());
             }
-            host.close().unwrap();
-            viewer.close().unwrap();
+            crate::tests::close_connected_pair(&mut host, &mut viewer);
         }
     }
 }
