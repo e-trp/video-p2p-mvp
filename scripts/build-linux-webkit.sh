@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Build the private GTK3 WebRTC runtime; never install over system WebKit.
 set -euo pipefail
-work="${1:?Usage: build-linux-webkit.sh WORK_DIRECTORY}"
+if [[ -z ${1:-} || $1 == -* || $# -gt 2 || ( $# -eq 2 && $2 != --configure-only ) ]]; then
+  echo "Usage: build-linux-webkit.sh WORK_DIRECTORY [--configure-only]" >&2
+  exit 2
+fi
+work="$1"
+if [[ ${2:-} == --configure-only && ( -e "$work/runtime" || -e "$work/build" ) ]]; then
+  echo "Use a fresh work directory for the WebKit configuration check." >&2
+  exit 1
+fi
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
 version=2.54.3
@@ -29,9 +37,19 @@ cmake -S "$work/webkitgtk-$version" -B "$work/build" -G Ninja \
   -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
   -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_LIBEXECDIR=libexec \
   -DENABLE_WEB_RTC=ON -DUSE_GSTREAMER_WEBRTC=ON -DUSE_LIBRICE=OFF \
-  -DENABLE_DOCUMENTATION=OFF -DENABLE_INTROSPECTION=OFF \
+  -DUSE_LIBBACKTRACE=OFF -DENABLE_DOCUMENTATION=OFF -DENABLE_INTROSPECTION=OFF \
   -DENABLE_MINIBROWSER=OFF -DENABLE_WEBDRIVER=OFF \
   -DENABLE_API_TESTS=OFF -DENABLE_LAYOUT_TESTS=OFF
+# WebKit can turn off requested features while resolving their dependencies.
+for setting in "ENABLE_WEB_RTC 1" "USE_GSTREAMER_WEBRTC 1" "USE_GTK4 0" "USE_LIBBACKTRACE 0"; do
+  if ! grep -Fxq "#define $setting" "$work/build/cmakeconfig.h"; then
+    echo "Unexpected WebKit configuration. Expected $setting in cmakeconfig.h." >&2
+    exit 1
+  fi
+done
+if [[ ${2:-} == --configure-only ]]; then
+  exit 0
+fi
 cmake --build "$work/build" --parallel "${WEBKIT_BUILD_JOBS:-2}"
 # Release WebKit resolves helpers from the compiled prefix, even with WEBKIT_EXEC_PATH.
 stage="$(mktemp -d "$work/stage.XXXXXX")"

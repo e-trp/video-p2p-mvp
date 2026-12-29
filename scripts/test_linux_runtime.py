@@ -14,6 +14,65 @@ spec.loader.exec_module(runtime)
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_configuration_without_libbacktrace_requires_effective_webrtc(self):
+        # Stand in for the pinned archive and CMake. Stop at the first build command.
+        fixture = r'''
+sha256sum() { cat >/dev/null; }
+tar() { :; }
+cmake() {
+    if [[ $1 == --build ]]; then
+        touch "$work/build-started"
+        exit 0
+    fi
+    [[ $1 == -S ]] || exit 10
+    case " $* " in
+        *" -DUSE_LIBBACKTRACE=OFF "*) ;;
+        *) echo "libbacktrace is required" >&2; exit 11 ;;
+    esac
+    mkdir -p "$work/build"
+    cp "$work/header" "$work/build/cmakeconfig.h"
+}
+source "$@"
+'''
+        script = Path(__file__).with_name("build-linux-webkit.sh")
+        settings = dict(ENABLE_WEB_RTC=1, USE_GSTREAMER_WEBRTC=1, USE_GTK4=0, USE_LIBBACKTRACE=0)
+        for mode in ([], ["--configure-only"]):
+            for invalid in (None, *settings):
+                with self.subTest(mode=mode, invalid=invalid), tempfile.TemporaryDirectory() as temporary:
+                    work = Path(temporary)
+                    (work / f"webkitgtk-{runtime.VERSION}.tar.xz").touch()
+                    (work / "header").write_text("".join(
+                        f"#define {key} {1 - value if key == invalid else value}\n"
+                        for key, value in settings.items()
+                    ))
+                    result = subprocess.run(["bash", "-c", fixture, "fixture", script, work, *mode],
+                                            capture_output=True, text=True)
+                    if invalid is None:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(invalid, result.stderr)
+                    self.assertEqual((work / "build-started").exists(), invalid is None and not mode)
+                    self.assertFalse((work / "runtime").exists())
+
+    def test_configuration_check_rejects_cached_results_and_invalid_modes(self):
+        script = Path(__file__).with_name("build-linux-webkit.sh")
+        with tempfile.TemporaryDirectory() as temporary:
+            for name in ("runtime", "build"):
+                with self.subTest(name=name):
+                    work = Path(temporary) / name
+                    (work / name).mkdir(parents=True)
+                    result = subprocess.run(["bash", script, work, "--configure-only"],
+                                            capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("fresh work directory", result.stderr)
+            for args in ([], ["--configure-only"], [temporary, "--unknown"],
+                         [temporary, "--configure-only", "extra"]):
+                with self.subTest(args=args):
+                    result = subprocess.run(["bash", script, *args], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("Usage:", result.stderr)
+
     def test_missing_external_and_mismatched_runtime_fail(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -103,12 +103,21 @@ For a published version, replace `video-p2p-check` in the last command with the 
 
 ## Local Packaging and Verification
 
-Use a native machine with Rust, Python 3.11+, CMake, Tauri CLI `2.10.1` and the [platform prerequisites](INSTALLATION.md). For Debian 13, use the application and WebKit build dependency commands in [the workflow](../.github/workflows/distribution.yaml). The first WebKit build is substantial; the workflow allows up to six hours. Runtime updates require a new pinned source/hash, rebuilt cache and media verification. Do not override `CARGO_TARGET_DIR` or `CARGO_BUILD_TARGET`; the helper verifies native architecture and uses repository-local targets.
+Use a native machine with Rust, Python 3.11+, CMake, Tauri CLI `2.10.1` and the [platform prerequisites](INSTALLATION.md). For Debian 13, use the application and WebKit build dependency commands in [the workflow](../.github/workflows/distribution.yaml). The workflow allows up to six hours for the installer build. Runtime updates require a new pinned source/hash, rebuilt cache and media verification. Leave `CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET` unset so the helper can verify native architecture and use repository-local targets.
+
+To reproduce the [BUG-042 configuration check](BUGS.md#bug-042-debian-webkit-configuration-requires-libbacktrace) on Debian 13 amd64, use a fresh directory without a previous build or runtime. The script verifies the source checksum, runs CMake and checks the generated `build/cmakeconfig.h`. Expect GTK3 and GStreamer WebRTC enabled with optional libbacktrace diagnostics disabled. This check stops before compilation and creates no runtime.
 
 ```bash
-# Select exactly one command for the native machine. Output must not already exist.
+bash scripts/build-linux-webkit.sh artifacts/webkit-check --configure-only
+```
+
+For a complete installer, select the command for the native macOS architecture or run both Linux commands. The installer output directory must be new.
+
+```bash
+# macOS
 bash scripts/build-distribution.sh macos-arm64 artifacts/local-macos-arm64
 bash scripts/build-distribution.sh macos-x86_64 artifacts/local-macos-x86_64
+# Debian 13 amd64
 bash scripts/build-linux-webkit.sh artifacts/webkit
 VIDEO_P2P_WEBKIT_RUNTIME=artifacts/webkit/runtime \
 VIDEO_P2P_WEBKIT_SOURCE=artifacts/webkit/webkitgtk-2.54.3.tar.xz \
