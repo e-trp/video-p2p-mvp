@@ -143,7 +143,7 @@ Resolve discovered defects before extending the affected path. Where hardware/pe
 
 ### Ordered Feature Milestones
 
-Use [one branch per stage](AGENTS.md#stage-branches-and-integration), from `stage/m1` through `stage/m7`. Merge into protected `master` through a pull request after Ubuntu, macOS and Debian CI pass.
+Use [one branch per stage](AGENTS.md#stage-branches-and-integration), from `stage/m1` through `stage/m7`. Merge into protected `master` through a pull request after Ubuntu and Debian CI pass on the current base. [Restore the macOS requirement](docs/BUGS.md#bug-043-macos-runner-capacity-blocks-merges) when hosted runners are reliable again. Local macOS checks and release requirements still apply.
 
 Each milestone is an independently verifiable outcome made of small coherent task commits. Proposed versions assume this order; if an independent milestone ships earlier or a block is split, assign the next unused minor version and update the plan. Patch releases do not change the milestone order.
 

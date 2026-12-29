@@ -27,6 +27,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | [BUG-037](#bug-037-native-playback-measurement-ends-early) | [M1-F1](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | INVESTIGATING | Native QA measurement interrupted | Compare partial samples and visibility on recurrence |
 | [BUG-039](#bug-039-initial-native-audio-has-no-detectable-tone) | [M1-F3](../todo.md#m1--measurable-macos-streaming-and-media-controls) | P2 | BLOCKED | Inconclusive audio measurement | Repeat in a dedicated foreground session with audio diagnostics |
 | [BUG-041](#bug-041-macos-dmg-packaging-stops-before-compression) | [M7-F1](../todo.md#m7--installable-distribution) | P2 | INVESTIGATING | Local packaging failure | Retain verbose bundler output and verify automatic image creation and detach |
+| [BUG-043](#bug-043-macos-runner-capacity-blocks-merges) | [BASE-DEV-WORKFLOW](../todo.md#ui-preferences-and-tooling) | P2 | BLOCKED | GitHub hosted runner capacity | Restore the required macOS check after reliable runner allocation |
 
 ### BUG-028: Debian Viewer Cannot Create a WebRTC Peer
 
@@ -106,6 +107,12 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 - **Reproduction** — Run the [macOS arm64 distribution command](DISTRIBUTION.md#local-packaging-and-verification) with a fresh output directory. Expect a verified compressed installer, an unmounted volume and collected metadata. Tauri signed the app but reported `error running bundle_dmg.sh`. A writable image remained mounted with the correct app and Applications link. The failing subcommand and any effect of desktop activity are unknown.
 - **December 23 follow-up** — The distribution wrapper now uses Tauri CI mode and tracked icons. One local arm64 run produced a DMG automatically. Signature, architecture, `hdiutil verify` and SHA-256 checks passed and no VideoP2P mount remained. The previous failure is still unexplained. Window focus was uncontrolled and is not evidence of a defect.
 - **Recovery and closure** — The [development build](DISTRIBUTION.md#local-packaging-and-verification) was recovered manually. Capture verbose Tauri output on recurrence, isolate the failed step and verify the normal wrapper on repeated clean builds, including image verification and no leftover mount. Manual compression does not establish an automatic fix.
+
+### BUG-043: macOS Runner Capacity Blocks Merges
+
+- **Scope** — P2, BLOCKED, BASE-DEV-WORKFLOW, untagged `0.1.0`. On [PR #4](https://github.com/e-trp/video-p2p-mvp/pull/4) at `2315f50`, Ubuntu and Debian passed. The [macOS job](https://github.com/e-trp/video-p2p-mvp/actions/runs/51558732692/job/161709471831) was cancelled with runner ID zero and no steps. GitHub reported [intermittent ARM64 capacity limits](https://github.com/orgs/community/discussions/211885).
+- **Mitigation** — On December 29 the [Protect master ruleset](https://github.com/e-trp/video-p2p-mvp/rules/30307844) stopped requiring only `check (macos-latest)`. PR #4 changed from blocked to mergeable with a cancelled check. Rust CI still schedules macOS. Independent matrix jobs let Ubuntu finish if macOS fails. Local and release checks remain mandatory.
+- **Verification and restoration** — Run Rust CI on successive pull requests and inspect runner allocation and completed steps. Use `gh api repos/e-trp/video-p2p-mvp/rules/branches/master` to verify strict Ubuntu and Debian requirements. Once macOS runs reliably, add `check (macos-latest)` from GitHub Actions back to the same ruleset, verify all three required checks on a current PR and update the merge instructions.
 
 ## Closed Issues
 

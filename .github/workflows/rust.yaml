@@ -44,6 +44,8 @@ jobs:
 
   check:
     strategy:
+      # Keep the required Ubuntu check running if macOS cannot get a runner.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}

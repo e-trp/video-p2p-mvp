@@ -4,7 +4,7 @@ The [Desktop installers workflow](../.github/workflows/distribution.yaml) separa
 
 | Trigger | Result |
 | --- | --- |
-| Pull request to protected `master` | Required Rust CI checks on Ubuntu, macOS and Debian. Keep each [stage on its own branch](../AGENTS.md#stage-branches-and-integration). |
+| Pull request to protected `master` | Ubuntu and Debian must pass on the current base. macOS still runs and is [temporarily optional for merging](BUGS.md#bug-043-macos-runner-capacity-blocks-merges). |
 | Merge into `master` | Actions artifacts for both macOS installers and the Linux amd64 signaling server. No publication. |
 | Manual run with blank `release_tag` | The same artifacts plus a Debian installer and clean installation check. |
 | Push an approved `v*` tag or supply it to the manual run | Full builds, Rust CI for that commit, checksums and a draft GitHub Release. |
