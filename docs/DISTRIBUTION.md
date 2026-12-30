@@ -57,6 +57,10 @@ The Linux platform override selects `deb` and declares mandatory runtime `Depend
 
 Linux packages include a private GTK3 WebKitGTK 2.54.3 built with WebRTC enabled, its helper processes, and the matching source archive and build script. `scripts/build-linux-webkit.sh` verifies the pinned upstream source SHA-256; CI caches only the installed runtime and source. `scripts/bundle-linux-webkit.py` installs them under `/usr/lib/video-p2p/webkit`, relocates the application binary beside them, and generates a launcher that selects the private libraries and sets paths for the helpers and injected bundle. System WebKit is preserved. `dpkg-shlibdeps` derives the additional runtime dependencies from every packaged ELF. The source archive, including upstream license notices, is under `/usr/share/doc/video-p2p/webkit`.
 
+Desktop installers do not include a running signaling service. Deploy/run `signaling-server` separately and configure its reachable address as described in [networking](NETWORKING.md).
+
+## Installed Debian Checks
+
 For [BUG-034](BUGS.md#bug-034-debian-webkit-helpers-depend-on-the-build-directory), CMake uses the final prefix `/usr/lib/video-p2p/webkit` and stages installation with `DESTDIR`. Old caches with a temporary prefix are rejected. Release WebKit resolves helper executables using the compiled path. Run the following check on a clean Debian 13 test system after installing the package. Verify the actual desktop launcher separately without the build tree or compatibility links.
 
 ```bash
@@ -64,9 +68,15 @@ sudo apt install python3-gi gir1.2-webkit2-4.1 xvfb xauth dbus-x11
 xvfb-run -a dbus-run-session -- python3 -I scripts/test-linux-webkit.py /usr/lib/video-p2p/webkit
 ```
 
-The Debian 13 system WebKitGTK builds tested under [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) lacked `RTCPeerConnection`. Installing GStreamer packages alone cannot add the missing engine code. Run the [Debian viewer check](QA_CHECKLIST.md#debian-viewer-reconnect) against the packaged launcher to test playback and reconnect.
+In a fresh container run the probe as a child process with a D-Bus session and Xvfb. Use `docker run --init` or `docker exec` to avoid running `xvfb-run` as PID 1. Expect `success`, `h264` and `opus` to be true and `webkit_version` to match the private engine.
 
-Desktop installers do not include a running signaling service. Deploy/run `signaling-server` separately and configure its reachable address as described in [networking](NETWORKING.md).
+For a separate launcher check, install the package in a clean Debian 13 desktop session. For headless testing install Openbox, Xvfb, xauth and dbus-x11, then use an Xvfb display with a session bus and start Openbox. Wait for `wmctrl -m` to identify the window manager before starting `/usr/bin/desktop-app`. Check the following while the application is open.
+
+1. Confirm `wmctrl -lp` shows **Video P2P MVP** with the application's PID.
+2. Run `readlink /proc/[0-9]*/exe` as the application user in the isolated session. Expect `WebKitNetworkProcess` and `WebKitWebProcess` under `/usr/lib/video-p2p/webkit/libexec/webkit2gtk-4.1/`. Check the application's `/proc/PID/maps` for `libwebkit2gtk-4.1.so.0` under the private library directory.
+3. Close the application. In a disposable test environment, remove `video-p2p` with APT. Confirm the launcher and private runtime are gone and the system WebKit library remains.
+
+The Debian 13 system WebKitGTK builds tested under [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) lacked `RTCPeerConnection`. Installing GStreamer packages alone cannot add the missing engine code. Run the [Debian viewer check](QA_CHECKLIST.md#debian-viewer-reconnect) against the packaged launcher to test playback and reconnect.
 
 ## Installing a Debian Package
 

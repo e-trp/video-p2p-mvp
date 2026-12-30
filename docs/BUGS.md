@@ -17,8 +17,7 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 | Bug | Owning feature | Priority | Status | Kind | Next action |
 | --- | --- | --- | --- | --- | --- |
 | [BUG-028](#bug-028-debian-viewer-cannot-create-a-webrtc-peer) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P1 | INVESTIGATING | Linux viewer capability/setup failure | Isolate the playback stall after Stop and verify repeated connections on Debian |
-| [BUG-034](#bug-034-debian-webkit-helpers-depend-on-the-build-directory) | [M7-F1](../todo.md#m7--installable-distribution) | P1 | INVESTIGATING | Debian package startup failure | Verify installed helpers and launcher startup without the build tree |
-| [BUG-042](#bug-042-debian-webkit-configuration-requires-libbacktrace) | [M7-F1](../todo.md#m7--installable-distribution) | P1 | INVESTIGATING | Hosted Debian installer build | Verify hosted compilation and installation after local configuration passed |
+| [BUG-042](#bug-042-debian-webkit-configuration-requires-libbacktrace) | [M7-F1](../todo.md#m7--installable-distribution) | P1 | FIXED | Hosted Debian installer build | Repeat the clean build and installation on GitHub Actions |
 | [BUG-025](#bug-025-macos-browser-gate-intermittently-fails-media-or-process-cleanup) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | INVESTIGATING | Test/environment failure; cleanup race repaired | Investigate remaining Chrome audio/display failures using retained diagnostics |
 | [BUG-027](#bug-027-audio-selection-regression-observes-no-capture-stop) | [BASE-DESKTOP-CONTROLS](../todo.md#ui-preferences-and-tooling) | P2 | OPEN | Test failure; cause unknown | Retain selected/catalog source identities around host preparation and reproduce the missing stop |
 | [BUG-029](#bug-029-mdns-regression-fails-during-peer-teardown) | [BASE-VIEWER-PROBES](../todo.md#desktop-viewer-and-recovery) | P2 | OPEN | Transport teardown failure; cause unknown | Reproduce SCTP reset error after the mDNS connection assertion |
@@ -41,19 +40,13 @@ Track observed failures here, linked to their owning feature. [AGENTS.md](../AGE
 - **Paused run** — The current source build also stalled. Resetting the media element with `load()`, then testing a fresh element in a separate build, did not restore playback. With `GST_DEBUG=webkit*:4`, WebKit reported “Muted video player visible in viewport” for Join and “Muted video player not visible in viewport” followed by “Play (state change saved due to suspend)” for Reconnect. A trial that scrolls the first populated stream into view reached 73 frames on initial Join. The user stopped testing before Reconnect. No trial code shipped. The temporary helper link, client and isolated build were removed.
 - **Next action and closure** — Compare Reconnect with the player scrolled out of view and then back into view, holding focus constant. Run the [ordinary client reconnect procedure](QA_CHECKLIST.md#debian-viewer-reconnect) and verify moving pixels, audio, Stop and repeated connections on the packaged client. Hosted installer validation remains open.
 
-### BUG-034: Debian WebKit Helpers Depend on the Build Directory
-
-- **Scope** — P1, INVESTIGATING, M7-F1, Debian 13 amd64 `0.1.0` private WebKitGTK runtime introduced in `47739d1`. Observed December 21 on the installed launcher and the extracted BUG-028 archive.
-- **Reproduction** — Start `/usr/bin/desktop-app` in a desktop session without the original WebKit build tree. Both launches failed before the window appeared. WebKit looked for `WebKitNetworkProcess` under the builder's missing `runtime/libexec/webkit2gtk-4.1` directory even though the helper existed under the package prefix.
-- **Cause** — [The build script](../scripts/build-linux-webkit.sh) originally used the temporary runtime directory as the CMake install prefix. WebKitGTK 2.54.3 consults `WEBKIT_EXEC_PATH` only in developer mode in `Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp`. Release builds use the compiled helper directory. Testing on the build machine can hide the defect. A temporary link from the missing runtime path to the matching installed engine allowed both clients to start for BUG-028 investigation.
-- **Next action and closure** — The build now stages the final prefix with `DESTDIR`, rejects legacy caches and checks both running helper paths in a fresh Debian container. Portable tests cover stale prefix metadata. The rebuilt package still needs hosted execution. Verify the [package](DISTRIBUTION.md#local-packaging-and-verification) in a clean Debian session without access to the build tree or a compatibility link. Confirm startup and that both helpers execute from the installed package.
-
 ### BUG-042: Debian WebKit Configuration Requires libbacktrace
 
-- **Scope** — P1, INVESTIGATING, M7-F1, untagged `0.1.0` at `4fd32ee`. The [hosted Debian installer job](https://github.com/e-trp/video-p2p-mvp/actions/runs/51299979786/job/158472381722) failed during the first clean build on December 23.
+- **Scope** — P1, FIXED in `205f9bd`, M7-F1, untagged `0.1.0` at `4fd32ee`. The [hosted Debian installer job](https://github.com/e-trp/video-p2p-mvp/actions/runs/51299979786/job/158472381722) failed during the first clean build on December 23.
 - **Reproduction** — Run [Desktop installers](DISTRIBUTION.md#build-and-download) without a tag and with an empty runtime cache. Expected WebKit configuration and compilation. CMake stopped at `OptionsGTK.cmake:454` because `USE_LIBBACKTRACE` requires a library and headers absent from the Debian build dependencies. Both macOS installers and the server passed independently.
 - **December 29 verification** — The [configuration check](DISTRIBUTION.md#local-packaging-and-verification) passed with a fresh build directory in `rust:1-trixie` under Docker amd64 emulation on Apple Silicon. APT needed HTTPS after an HTTP connection failure. With the pinned WebKitGTK 2.54.3 archive and optional libbacktrace disabled, CMake found GTK 3.24.49 and GStreamer 1.26.2. The generated header enabled WebRTC and GStreamer WebRTC and disabled GTK4 and libbacktrace.
-- **Closure** — Run the full hosted installer workflow without a cached runtime. Verify compilation and installation in a separate container. Keep installed helper verification in BUG-034.
+- **December 30 verification** — On native Debian 13.8 amd64, `205f9bd` completed all 8,937 WebKit build steps from the pinned archive with four workers and no cached runtime. The [distribution wrapper](DISTRIBUTION.md#local-packaging-and-verification) produced a checksummed package that passed [clean installation and helper validation](#bug-034-debian-webkit-helpers-depend-on-the-build-directory). The portable runtime tests also reject incorrect feature flags before compilation.
+- **Closure** — Repeat the clean build and installation in the hosted Desktop installers workflow. The native machine used locally installed build dependencies.
 
 ### BUG-025: macOS Browser Gate Intermittently Fails Media or Process Cleanup
 
@@ -238,6 +231,13 @@ These entries cover the untagged `0.1.0` baseline. Fixing commits and historical
 ### BUG-031: Debian CI Resolves Incompatible Tauri Macros
 
 **CLOSED** — P1, [BASE-DEV-WORKFLOW](../todo.md#ui-preferences-and-tooling). `f98a79e`: track the tested desktop lockfile and enforce locked CI/distribution builds; missing-lock controls, macOS gates and Debian 13 arm64 locked compilation/tests plus 3/3 GUI checks pass. Hosted amd64 verification of this repair is NOT RUN.
+
+### BUG-034: Debian WebKit Helpers Depend on the Build Directory
+
+**CLOSED** — P1, [M7-F1](../todo.md#m7--installable-distribution), untagged `0.1.0`. The Debian launcher from `47739d1` failed before opening its window on December 21. Release WebKitGTK resolved `WebKitNetworkProcess` from the missing build directory despite `WEBKIT_EXEC_PATH`. Commit `4fd32ee` stages the installed prefix with `DESTDIR` and rejects stale caches.
+
+- **Verification** — December 30, native Debian 13 amd64 build at `205f9bd`, package SHA-256 `330d4abbbddee2cfd293f878d7e4c6ca584318d26f987dce90cebdf9c02cc54d`. Two fresh Debian 13 containers installed the package with APT without recommendations, the build tree or compatibility links. The [runtime probe and launcher checks](DISTRIBUTION.md#installed-debian-checks) confirmed both helpers under `/usr/lib/video-p2p/webkit/libexec/webkit2gtk-4.1`. The probe loaded the packaged WebKitGTK 2.54.3 and JavaScriptCore and produced an H.264/Opus offer. Four launches with Openbox ready showed the application window, including one as an unprivileged user. Removal preserved system WebKit.
+- **Test limits** — An initial concurrent Openbox and application launch reported no client list and timed out after 40 seconds. Its cause is uncertain. Separately, `xvfb-run` as container PID 1 waited for a readiness signal. A child invocation passed independently, then the original passed after SIGUSR1. Actual playback and reconnect remain under [BUG-028](#bug-028-debian-viewer-cannot-create-a-webrtc-peer).
 
 ### BUG-035: Native Viewer Timing Run Times Out Before Visible Playback
 
