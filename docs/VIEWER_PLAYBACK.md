@@ -8,7 +8,7 @@ Use the [browser probes](#verification) to check decoding and recovery with synt
 
 1. Start `signaling-server`, then run two desktop instances with the same room/signaling address. Use a server address reachable by both; loopback only works on one machine.
 2. On the macOS host, grant Screen Recording access, refresh/select a real source, and click Start Host Prototype, or Prepare Host followed by Start Native Capture. Audio requires macOS 13+ and Include Audio enabled.
-3. On the viewer, click Join Viewer or Prepare Viewer. The Remote Window panel appears and starts video muted.
+3. On the viewer, click Join Viewer or Prepare Viewer. The Remote Window panel appears and starts video muted. If the video is entirely above or below the viewport, the player scrolls it into view before attaching the first stream. WebKitGTK can suspend muted playback that starts offscreen. Refresh and late tracks leave the scroll position alone.
 4. Click Enable Sound to hear the received audio. Video controls support play/pause, volume, and fullscreen. If autoplay is blocked, click the play control.
 5. Check moving video, audible output, decoded video/received audio sample counts, and player errors. Received samples alone do not prove speaker output. Stop/reset/switch role closes the peer, stops media tracks, and clears the video element.
 
@@ -18,7 +18,7 @@ The desktop host processes signaling in Rust and the viewer polls signaling in t
 
 The **Capture Runtime** table includes both host and viewer counters. In viewer mode, **Captured Video**, **Captured Audio**, **Encoded H.264**, and **Encoded Opus** remain zero because capture/encoding runs on the host. **Received Video RTP**, **Received Audio RTP**, and **Decoded Video** describe the receiving client.
 
-**Refresh** or **Auto Refresh** updates the diagnostic tables. With Auto Refresh disabled, those tables retain their last snapshot while the player status continues receiving fresh frame counts. A zero in a stale table does not establish a stalled stream; refresh it and inspect moving pixels and the live player status. Some WebKitGTK versions omit `totalSamplesReceived`, so **Received Audio Samples** can remain zero even when decoded audio is present. Use actual audio/PCM evidence, not that optional counter alone. Increasing RTP with persistent zero decoded video after refresh is a separate failure and remains part of [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer).
+**Refresh** or **Auto Refresh** updates the diagnostic tables. With Auto Refresh disabled, those tables retain their last snapshot while the player status continues receiving fresh frame counts. A zero in a stale table does not establish a stalled stream; refresh it and inspect moving pixels and the live player status. Some WebKitGTK versions omit `totalSamplesReceived`, so **Received Audio Samples** can remain zero even when decoded audio is present. Use actual audio/PCM evidence, not that optional counter alone. [BUG-028](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) also reproduced with advancing decoded frames while rendering was suspended. Verify visible motion and audio output separately.
 
 ## Receiver Timing Measurements
 

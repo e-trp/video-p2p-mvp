@@ -2,7 +2,7 @@
 
 ## Scope
 
-Use a Mac as the host. The viewer plays video and audio in its WebView. For Debian 13 amd64, use the [packaged client](DISTRIBUTION.md#installing-a-debian-package) with its bundled WebKit engine. [Reconnect can stall](BUGS.md#bug-028-debian-viewer-cannot-create-a-webrtc-peer) even when the viewer receives packets. Linux capture and video encoding are unavailable.
+Use a Mac as the host. The viewer plays video and audio in its WebView. For Debian 13 amd64, use the [packaged client](DISTRIBUTION.md#installing-a-debian-package) with its bundled WebKit engine. Linux capture and video encoding are unavailable.
 
 For dependencies, running/building the app, and troubleshooting, see [installation](INSTALLATION.md). For completion status, see [TODO](../todo.md).
 
@@ -112,7 +112,7 @@ RTP reception is not proof of decoded playback. Raw counters are not publication
 
 ## Recovery
 
-The Recovery panel distinguishes healthy/negotiating/stopped, signaling unavailability, and disconnected/failed/closed transport. **Reconnect** is available after preparing a role and rebuilds that role. It is manual session recreation, not an automatic ICE restart. Transient viewer disconnections keep the player available; terminal failure closes it until reconnect.
+The Recovery panel distinguishes healthy/negotiating/stopped, signaling unavailability, and disconnected/failed/closed transport. **Reconnect** is available after preparing a role and rebuilds that role. The viewer brings an offscreen video back into view when the new stream arrives. Playback starts muted again. Click **Enable Sound** to restore audio. Transient viewer disconnections keep the player available; terminal failure closes it until reconnect.
 
 When the signaling server closes the connection, both desktop roles detect the closure independently of Auto Refresh. Refresh the diagnostics to see reconnect guidance. Complete final server messages are processed before closure is reported. Signaling loss alone keeps the current peer/player in place; verify whether media is still arriving. Restore the server and use **Reconnect** when needed; this rebuilds the session, and host capture must be started again.
 

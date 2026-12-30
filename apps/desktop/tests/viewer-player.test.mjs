@@ -100,6 +100,8 @@ test("reset and expiry reject old responses and require new clock convergence", 
 
 class Video extends EventTarget {
   constructor() { super(); this.muted = true; this.srcObject = null; this.blockPlay = false; }
+  ownerDocument = { documentElement: { clientHeight: 720 } };
+  getBoundingClientRect() { return { top: 100, bottom: 500 }; }
   async play() { if (this.blockPlay) throw new Error("user gesture required"); this.dispatchEvent(new Event("playing")); }
   pause() { this.dispatchEvent(new Event("pause")); }
   getVideoPlaybackQuality() { return { totalVideoFrames: 3 }; }
@@ -395,6 +397,60 @@ test("unsupported playback reports a failure without repeatedly constructing pee
   player.sync(session(1));
   assert.equal(report.playback_state, "unsupported");
   assert.equal(factories, 1);
+});
+
+test("reconnect reveals an offscreen player before attaching media without scrolling on late tracks", async (t) => {
+  const video = new Video();
+  const peers = [];
+  let box = { top: -200, bottom: 200 };
+  let scrolls = 0;
+  video.getBoundingClientRect = () => box;
+  video.scrollIntoView = () => {
+    scrolls++;
+    box = { top: 100, bottom: 500 };
+  };
+  // WebKitGTK can suspend a muted stream that starts outside the viewport.
+  const starts = [];
+  Object.defineProperty(video, "srcObject", {
+    get() { return this.stream ?? null; },
+    set(stream) {
+      this.stream = stream;
+      if (stream) starts.push(box.bottom > 0 && box.top < this.ownerDocument.documentElement.clientHeight);
+    },
+  });
+  const player = new ViewerPlayer({ video, streamFactory: () => new Stream(),
+    peerFactory: () => { const peer = new Peer(); peers.push(peer); return peer; },
+    invoke: async (command, args) => command === "viewer_poll_signals" ? batch(args.generation) : undefined });
+  t.after(() => player.stop());
+  const track = (kind) => ({ track: { id: kind, kind, stop() {} } });
+  player.sync(session(1));
+  await until(() => peers[0]?.ontrack);
+  peers[0].ontrack(track("video"));
+  await until(() => video.srcObject);
+  assert.equal(scrolls, 0, "A partly visible player should stay in place");
+  player.stop();
+
+  box = { top: -400, bottom: 0 };
+  player.sync(session(2));
+  await until(() => peers[1]?.ontrack);
+  peers[1].ontrack(track("video"));
+  await until(() => video.srcObject);
+  assert.deepEqual(starts, [true, true]);
+  box = { top: 720, bottom: 1120 };
+  peers[1].ontrack(track("audio"));
+  await until(() => video.srcObject.getTracks().length === 2);
+  assert.equal(scrolls, 1, "Late audio must respect manual scrolling");
+  player.sync(session(3));
+  await until(() => peers[2]?.ontrack);
+  peers[2].ontrack(track("video"));
+  player.stop();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(scrolls, 1, "A cancelled attachment must not scroll");
+  player.sync(session(4));
+  await until(() => peers[3]?.ontrack);
+  peers[3].ontrack(track("video"));
+  await until(() => video.srcObject);
+  assert.equal(starts.at(-1), true, "A player below the viewport should also start in view");
 });
 
 for (const kinds of [["video", "audio"], ["audio", "video"]]) {

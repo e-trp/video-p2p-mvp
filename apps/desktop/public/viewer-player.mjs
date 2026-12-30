@@ -172,6 +172,14 @@ export class ViewerPlayer {
       // stream's pending play promise must not overwrite the latest playback state.
       queueMicrotask(() => {
         if (!ownsPeer() || context.stream !== stream) return;
+        // WebKitGTK suspends muted playback started offscreen. Reconnect is
+        // below the player, so reveal it before the first stream attachment.
+        if (!context.attachedStream) {
+          const { top, bottom } = this.video.getBoundingClientRect();
+          if (bottom <= 0 || top >= this.video.ownerDocument.documentElement.clientHeight) {
+            this.video.scrollIntoView({ block: "center", inline: "nearest" });
+          }
+        }
         context.attachedStream = stream;
         this.video.srcObject = stream;
         this.observeFrames(context);

@@ -2,7 +2,7 @@
 
 Rust + Tauri prototype for peer-to-peer window and audio streaming. The macOS host has native ScreenCaptureKit capture, H.264/Opus encoding, and WebRTC publication. The desktop viewer receives and plays media in its WebView.
 
-The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playback, Tauri controls and real macOS capture tests. Permission transitions, audible output, cross-network streaming and packaged playback still need manual validation. Linux capture and encoding are missing. Debian viewer reconnect and other known failures are in the [bug register](docs/BUGS.md#current-issues).
+The [QA checklist](docs/QA_CHECKLIST.md#choosing-a-check) links to browser playback, Tauri controls and real macOS capture tests. Permission transitions, audible output, cross-network streaming and packaged playback still need manual validation. Linux capture and encoding are missing. See the [Debian viewer reconnect check](docs/QA_CHECKLIST.md#debian-viewer-reconnect) and [known issues](docs/BUGS.md#current-issues).
 
 ## Current Capabilities
 
